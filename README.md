@@ -55,6 +55,7 @@ Then open `todo.html`. It needs no server and nothing from the net.
 
 ```
 node tests/turns.js             # random pages one after the other, against a small stand-in for a browser
+node tests/page.js              # forms, focus, drawings, dangerous addresses and long texts, in Chromium (needs Playwright)
 UI=folder node bench/run.js     # the usual benchmark with a table of rows, in Chromium, against React, Preact, Vue, Svelte, Solid and by hand
 ```
 

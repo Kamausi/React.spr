@@ -5,7 +5,7 @@ function reactHost(root, fns, app, complain) {
   // (the numbers are those in react.spr)
   const EVENTS = ['', 'click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'keyup', 'focusin', 'focusout', 'pointerdown', 'pointermove', 'pointerup', 'contextmenu', 'wheel'], INPUT = 3, SUBMIT = 5, KEYDOWN = 6, KEYUP = 7;
   const doc = root.ownerDocument, win = doc.defaultView, SVG = 'http://www.w3.org/2000/svg', ui = fns.react_ui_(app);
-  let el = [null, root]; const specs = new Map(), waiting = [], sheets = []; let busy = false, asked = 0, before = 0, stats = { turns: 0, events: 0 };
+  let el = [null, root]; const specs = new Map(), waiting = [], sheets = []; let busy = false, dead = false, asked = 0, before = 0, stats = { turns: 0, events: 0 };
 
   // "button.wide#go[type=button]" -> its tag, and what's set on it from the start
   const spec = (s) => {
@@ -74,24 +74,26 @@ function reactHost(root, fns, app, complain) {
     if (later.length) { const all = later; later = []; for (const [x, v] of all) if (x.value !== v) x.value = v; }
   };
 
+  // The program has stopped with a mistake. It had said only half of what the page should be, so nothing can go on from there.
+  const over = (e) => { dead = true; complain(String(e && e.message || e)); throw e; };
   // One turn: the program describes the page, and what's different is done.
   const turn = () => {
-    if (busy) return; busy = true;
+    if (busy || dead) return; busy = true;
     try { let left = 50, more; do { stats.turns++; more = fns.react_turn_(app); act(); } while (more & 1 && --left > 0); if (more & 2 && !asked) asked = win.requestAnimationFrame(moving); }
-    catch (e) { complain(String(e && e.message || e)); throw e; }
+    catch (e) { over(e); }
     finally { busy = false; }
     while (waiting.length) { const [kind, e] = waiting.shift(); happened(kind, e); }
   };
   const moving = (t) => { asked = 0; fns.react_time_(app, before ? Math.min(0.1, (t - before) / 1000) : 0); before = t; turn(); if (!asked) before = 0; };
 
   const happened = (kind, e) => {
-    if (busy) { waiting.push([kind, e]); return; }      // (an element that's taken away while it has the focus says so at once)
+    if (dead) return; if (busy) { waiting.push([kind, e]); return; }      // (an element that's taken away while it has the focus says so at once)
     const t = e.target, path = [];
     for (let x = t; x !== root; x = x.parentNode) { if (!x) return; let k = 0; for (let s = x.previousSibling; s; s = s.previousSibling) k++; path.push(k); }
     if (kind === SUBMIT) e.preventDefault();
     const typed = kind === INPUT ? (t.type === 'checkbox' || t.type === 'radio' ? (t.checked ? '1' : '') : String(t.value ?? '')) : kind === KEYDOWN || kind === KEYUP ? (e.isComposing ? '' : e.key) : '';
     stats.events++;
-    let answer; busy = true; try { answer = fns.react_event_(app, kind, path.reverse(), typed, [e.clientX || 0, e.clientY || 0, e.button || 0]); } catch (x) { complain(String(x && x.message || x)); throw x; } finally { busy = false; }
+    let answer; busy = true; try { answer = fns.react_event_(app, kind, path.reverse(), typed, [e.clientX || 0, e.clientY || 0, e.button || 0]); } catch (x) { over(x); } finally { busy = false; }
     if (answer & 2) e.preventDefault(); if (answer & 1) turn();
   };
   return { turn, app, stats, el: () => el };

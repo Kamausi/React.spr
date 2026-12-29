@@ -523,14 +523,12 @@ fn seek(u: UI, z: Slow, name: str, k: int, what: int) -> int {
   0
 }
 fn forget_slow(u: UI) {
-  let opened = u.opened; let d = at(u, DEEP)
-  if let z = u.slow[open_at(u, d).slow] {
+  if let z = u.slow[open_at(u, at(u, DEEP)).slow] {
     while len(u.came) > z.came { try { let gone = pop(u.came) } else { } }
     while len(u.left) > z.left { try { let gone = pop(u.left) } else { } }
     if z.table != 0 { while len(u.table) > z.table { let gone = pop(u.table) or 0 } }
     try { let gone = pop(u.slow) } else { }
   }
-  try { opened[d].slow = 0 } else { }
 }
 
 # Puts the children in the order in which they've come. As many as possible stay where they are.
@@ -715,11 +713,10 @@ fn check(u: UI, label: str, now: bool) -> bool {
 #   if react.button(ui, "More") { react.let_be(ui, open, 1) }
 #   if react.get(ui, open) == 1 { ... }
 fn state(u: UI, name: str, start: int) -> int {
-  let mark = u.mark; let m = if open_at(u, at(u, DEEP)).n != 0 { mark_of(u, KEEPS, name) } else { 0 }
-  if m != 0 { if let x = mark[m] { if x.kind < 0 { try { mark[m].kind = KEEPS } else { }; try { mark[m].number = start } else { } } }; return m }
-  if at(u, WHAT) == 0 { to(u, STATES, 1); return new_mark(u, KEEPS, name, "", start) }
-  try { mark[0].number = start } else { }
-  0
+  let mark = u.mark; if open_at(u, at(u, DEEP)).n == 0 { try { mark[0].number = start } else { }; return 0 }      # (it isn't on the page yet)
+  to(u, STATES, 1); let m = mark_of(u, KEEPS, name); if m == 0 { return new_mark(u, KEEPS, name, "", start) }
+  if let x = mark[m] { if x.kind < 0 { try { mark[m].kind = KEEPS } else { }; try { mark[m].number = start } else { } } }
+  m
 }
 fn get(u: UI, s: int) -> int { if let m = u.mark[s] { m.number } else { 0 } }
 fn let_be(u: UI, s: int, v: int) {
@@ -760,7 +757,7 @@ fn row(u: UI, name: str, k: int, words: str, number: int) -> bool requires k != 
 fn changed(u: UI, words: str, number: int) -> bool requires open_at(u, at(u, DEEP)).last == 0 {
   let opened = u.opened; let mark = u.mark; let now = u.now; let d = now[DEEP] or 0; let what = now[WHAT] or 0
   if let f = opened[d] {
-    if f.n == 0 || f.slow != 0 { return true }
+    if f.n == 0 { return true }
     if what != 0 {
       if d <= (now[HITS] or 0) && (u.hits[d] or 0) == f.n { return true }
       try { opened[d].spot = 0 } else { }
@@ -790,7 +787,7 @@ fn begin(u: UI, what: int) {
   let now = u.now; let todo = u.todo; let say = u.say
   while len(todo) > 0 { let gone = pop(todo) or 0 }
   while len(say) > 0 { let gone = pop(say) or "" }
-  for i in [KEY, QUIET, MADE, COPY, MODEL, HERE, HEARD, AGAIN, STOPS, MOVING] { try { now[i] = 0 } else { } }
+  for i in [MODEL, HERE, HEARD, AGAIN, STOPS, MOVING] { try { now[i] = 0 } else { } }
   to(u, WHAT, what); to(u, DEEP, 0)
   if what == 0 {
     to(u, TURN, at(u, TURN) + 1); let grown = len(u.node) - at(u, TIDY)

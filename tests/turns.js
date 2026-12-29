@@ -19,7 +19,7 @@ fn quiet(a: inout App) { a.heard = []; a.kept = []; a.skipped = [] }
 fn rows(a: App) -> int { len(a.ui.words) }
 fn table(a: App) -> [int] { let t: [int] = []; for x in a.ui.node { push(t, x.bits); push(t, x.next); push(t, x.down) }; t }
 fn around(a: App) -> [int] { a.ui.up }
-fn states(a: App) -> int { a.ui.now[21] or 0 }
+fn notes(a: App) -> [int] { let all: [int] = []; for x in a.ui.node { var k = 0; var m = x.marks; while m != 0 { k += 1; if let y = a.ui.mark[m] { m = y.next } else { m = 0 } }; push(all, k) }; all }
 fn view(a: inout App) {
   let names = [${NAMES.map((n) => JSON.stringify(n[0])).join(', ')}]; let texts = [${TEXTS.map((t) => JSON.stringify(t)).join(', ')}]; let attrs = [${ATTRS.map((t) => JSON.stringify(t)).join(', ')}]
   let ui = a.ui; push(a.kept, 0 - 1); push(a.skipped, 0 - 1); if len(a.next) > 0 && react.asks(ui, 1) { a.plan = a.next; a.next = [] }
@@ -31,7 +31,11 @@ fn view(a: inout App) {
     else if what == 3 { react.text(ui, texts[x] or ""); i += 2 }
     else if what == 4 { react.set(ui, attrs[x] or "", texts[y] or ""); i += 3 }
     else if what == 5 { if react.asks(ui, x) { push(a.heard, y) }; i += 3 }
-    else if what == 6 { let s = react.state(ui, "title", x); push(a.kept, y); push(a.kept, react.get(ui, s)); if react.asks(ui, 1) { react.let_be(ui, s, react.get(ui, s) + 1) }; i += 3 }
+    else if what == 11 { react.key(ui, x); i += 2 }      # (a key, and nothing that it could be for)
+    else if what == 6 {      # x: what it starts with. Below 100 it counts clicks, below 200 all that's answered, and from 200 on it goes on by itself up to the next number that ends in 2 or 7
+      let s = react.state(ui, "title", x); let v = react.get(ui, s); let answers = (ui.now[2] or 0) != 0; push(a.kept, y); push(a.kept, v); i += 3
+      if x < 100 { if react.asks(ui, 1) { react.let_be(ui, s, v + 1) } } else if x < 200 { if answers { react.let_be(ui, s, v + 1) } } else if !answers && v % 5 < 2 { react.let_be(ui, s, v + 1) }
+    }
     else if what == 7 { if y != 0 { react.key(ui, y) }; react.put(ui, names[x] or "div", texts[z] or ""); i += 4 }
     else if what == 8 { if y != 0 { react.key(ui, y) }; react.empty(ui, names[x] or "div"); i += 3 }
     else if what == 9 { if react.row(ui, names[x] or "div", y, texts[z] or "", p[i + 4] or 0) { i += 7 } else { push(a.skipped, p[i + 6] or 0); i += 7 + (p[i + 5] or 0) + 1 } }
@@ -40,29 +44,31 @@ fn view(a: inout App) {
 }
 `;
 const LONG = process.env.LONG === '1'; let seed = SEED; const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n, often = (p) => rnd(100) < p, pick = (a) => a[rnd(a.length)];
-let ids = 0, keeping = true;
+let ids = 0, keeping = true; const keep = () => 10 * rnd(5) + (often(70) ? 0 : often(50) ? 100 : 200);
+const bare = (name) => ({ name, key: 0, way: 1, words: 0, attrs: [], asks: [], keeps: -1, kids: [], id: ++ids });
 const element = (deep, keyed) => {
-  const t = { name: rnd(NAMES.length), key: keyed ? 1 + rnd(LONG ? 400 : 14) : 0, way: often(35) ? 1 + rnd(3) : 0, words: rnd(TEXTS.length), attrs: [], asks: [], keeps: keeping && often(12) ? 10 * rnd(5) : -1, kids: [], id: ++ids };
+  const t = { name: rnd(NAMES.length), key: keyed ? 1 + rnd(LONG ? 400 : 14) : 0, way: often(35) ? 1 + rnd(3) : 0, words: rnd(TEXTS.length), attrs: [], asks: [], keeps: keeping && often(12) ? keep() : -1, kids: [], id: ++ids };
   for (let a = 0; a < ATTRS.length; a++) if (often(14) && (t.name === 5 || a < 5 || a > 6)) t.attrs.push([a, rnd(TEXTS.length)]); if (often(30)) t.attrs.reverse();
   for (const k of KINDS) if (often(15)) t.asks.push(k); if (t.name !== 5) t.kids = kids(deep - 1);
-  if (often(30) && t.name !== 5) Object.assign(t, { name: rnd(3), way: 1, attrs: [], asks: [], keeps: -1, kids: often(75) ? [{ text: rnd(TEXTS.length) }] : [] }); return t;      // (many small ones, because those have a short way of their own)
+  if (often(30) && t.name !== 5) Object.assign(t, { name: rnd(3), way: 1, attrs: [], asks: [], keeps: -1, kids: often(65) ? [{ text: rnd(TEXTS.length) }] : often(50) ? [bare(rnd(2))] : [] }); return t;      // (many small ones, because those have a short way of their own)
 };
-const kids = (deep) => { const all = [], long = LONG && deep > 2 && often(60), keyed = long || often(50), rows = keyed && often(50), n = deep <= 0 ? 0 : long ? 30 + rnd(60) : rnd(often(20) ? 14 : 6); for (let i = 0; i < n; i++) all.push(!rows && often(long ? 4 : 30) ? { text: rnd(TEXTS.length) } : i && all[i - 1].kids && often(45) ? twin(all[i - 1], keyed) : element(long ? 2 : deep, rows || (keyed && often(94)))); return keyed && often(85) ? once(all) : all; };
-// one like t, as rows of a list are, but not quite
-const twin = (t, keyed) => { const go = (x) => {
-  if (!x.kids) { if (often(40)) x.text = rnd(TEXTS.length); return; } x.id = ++ids; if (x.keeps >= 0) { if (often(50)) x.keeps = 10 * rnd(5); } else if (keeping && often(3)) x.keeps = 10 * rnd(5);
+const kids = (deep) => { const all = [], long = LONG && deep > 2 && often(60), keyed = long || often(50), rows = keyed && often(50), alike = keyed && often(12), n = deep <= 0 ? 0 : long ? 30 + rnd(60) : rnd(often(20) ? 14 : 6); for (let i = 0; i < n; i++) all.push(!rows && often(long ? 4 : 30) ? { text: rnd(TEXTS.length) } : i && all[i - 1].kids && often(alike ? 95 : 45) ? twin(all[i - 1], keyed, alike) : element(long ? 2 : deep, rows || (keyed && often(94)))); return keyed && often(85) ? once(all) : all; };
+// one like t, as rows of a list are, but not quite, or just like it
+const twin = (t, keyed, alike = often(15)) => { const just = alike, go = (x) => {
+  if (!x.kids) { if (!just && often(40)) x.text = rnd(TEXTS.length); return; } x.id = ++ids; if (just) { x.asks = []; x.keeps = -1; x.kids.forEach(go); return; } if (x.keeps >= 0) { if (often(50)) x.keeps = keep(); } else if (keeping && often(3)) x.keeps = keep();
   for (const a of x.attrs) if (often(25)) a[1] = rnd(TEXTS.length); if (often(8) && x.attrs.length) x.attrs.splice(rnd(x.attrs.length), 1); if (often(15)) x.words = rnd(TEXTS.length); if (often(8)) x.kids.splice(rnd(x.kids.length + 1), rnd(3)); if (often(6) && x.name !== 5) x.kids.splice(rnd(x.kids.length + 1), 0, often(50) ? { text: rnd(TEXTS.length) } : element(0, false)); x.kids.forEach(go);
-}; const x = copy(t); go(x); x.key = keyed && often(94) ? 1 + rnd(LONG ? 400 : 14) : 0; return x; };
+}; const x = copy(t); go(x); x.key = keyed && (alike || often(94)) ? 1 + rnd(LONG ? 400 : 14) : 0; if (alike) x.way = 2; return x; };
 const once = (all) => { const had = new Set(); return all.filter((t) => !t.key || (!had.has(t.key) && had.add(t.key))); };
 const copy = (t) => (t.text !== undefined ? { ...t } : { ...t, attrs: t.attrs.map((a) => [...a]), asks: [...t.asks], kids: t.kids.map(copy) });
 const all = (list, to = []) => { to.push(list); for (const t of list) if (t.kids && t.name !== 5) all(t.kids, to); return to; };
 // another order: all mixed up, backwards, two change places, one goes elsewhere, or a few that stand together do, up to three times
 const reorder = (l) => {
-  switch (rnd(7)) {
+  switch (rnd(8)) {
     case 0: for (let k = l.length - 1; k > 0; k--) { const j = rnd(k + 1); [l[k], l[j]] = [l[j], l[k]]; } break;
     case 1: l.reverse(); break;
     case 2: { const j = rnd(l.length), k = rnd(l.length); [l[k], l[j]] = [l[j], l[k]]; break; }
     case 3: l.splice(rnd(l.length), 0, ...l.splice(rnd(l.length), 1)); break;
+    case 4: { const parts = []; while (l.length) parts.push(l.splice(0, 1 + rnd(often(50) ? 3 : 9))); while (parts.length) l.push(...parts.splice(rnd(parts.length), 1)[0]); break; }      // (short and long pieces, mixed up)
     default: for (let n = 1 + rnd(3); n > 0; n--) { const run = l.splice(rnd(l.length), 1 + rnd(Math.max(1, l.length >> 1))); l.splice(rnd(l.length + 1), 0, ...run); }
   }
 };
@@ -82,16 +88,18 @@ const change = (list) => {      // the next page: a few changes to this one
       case 12: case 13: {      // what has a short way of its own: another name, an attribute more or none, one child more or less, an element where a text says its name
         const few = every.filter((x) => x.name !== 5 && x.kids.length < 3 && x.kids.every((k) => k.text !== undefined || !k.kids.length)); if (!few.length) break; const x = pick(few), only = x.kids.length === 1 && x.kids[0];
         switch (rnd(5)) { case 0: x.name = rnd(5); break; case 1: x.attrs = x.attrs.length ? [] : [[rnd(5), rnd(TEXTS.length)]]; if (often(60)) Object.assign(x, { way: 1, asks: [], keeps: -1 }); break; case 2: if (only) x.kids.push(often(50) ? { text: rnd(TEXTS.length) } : element(0, false)); else x.kids.length = Math.min(x.kids.length, 1); break;
-          case 3: if (only) x.kids = only.text !== undefined ? (only.text > 6 ? [Object.assign(element(0, false), { name: 8 - only.text, attrs: [], kids: [] })] : [{ text: 7 + rnd(2) }]) : [{ text: only.name === 1 ? 7 : 8 }]; break; default: x.way = 1; x.asks = []; x.keeps = -1; } break;
+          case 3: if (only) x.kids = only.text !== undefined ? (only.text > 6 ? [bare(8 - only.text)] : [{ text: 7 + rnd(2) }]) : [{ text: only.name === 1 ? 7 : 8 }]; if (often(70)) Object.assign(x, { way: 1, attrs: [], asks: [], keeps: -1 }); break; default: x.way = 1; x.asks = []; x.keeps = -1; } break;
       }
       case 14: if (one) { if (often(50)) one.attrs.reverse(); else one.attrs.push(...one.attrs.splice(0, 1)); } break;      // the same attributes, in another order
-      case 15: if (one) one.way = rnd(4); break; case 16: if (one && keeping) one.keeps = one.keeps < 0 ? 10 * rnd(5) : -1; break; case 17: if (one) one.words = rnd(TEXTS.length); break; case 18: if (one && one.name !== 5) one.name = rnd(5); break;
+      case 15: if (one) one.way = rnd(4); break; case 16: if (one && keeping) one.keeps = one.keeps < 0 ? keep() : -1; break; case 17: if (one) one.words = rnd(TEXTS.length); break; case 18: if (one && one.name !== 5) one.name = rnd(5); break;
       default: for (const x of l) if (x.text !== undefined && often(50)) x.text = rnd(TEXTS.length);
     }
   }
   while (all(next).flat().length < 12) { const l = pick(all(next).filter((x, i) => !i || often(30))); l.splice(rnd(l.length + 1), 0, ...kids(3)); if (l.some((x) => x.key) && often(85)) l.splice(0, l.length, ...once(l)); }
   return next;
 };
+// the same page, but what's in some elements changes without `row` or `changed` being asked
+const unasked = (list) => { const next = list.map(copy), go = (t) => { if (!t.kids) { if (often(60)) t.text = rnd(TEXTS.length); return; } if (guard(t) && often(70)) { t.way = 0; if (t.attrs.length && often(50)) t.attrs.length = 0; } t.kids.forEach(go); }; next.forEach(go); return next; };
 // way 1: the short way where there is one (`put`, `empty`); 2: `row`, or `changed` for one without a key; 3: `changed` after some of its attributes
 const short = (t) => t.way === 1 && !t.attrs.length && !t.asks.length && t.keeps < 0 && (!t.kids.length || (t.kids.length === 1 && t.kids[0].text !== undefined));
 const guard = (t) => (t.text === undefined && !short(t) ? (t.way === 2 && t.key ? 'row' : t.way >= 2 ? 'changed' : '') : ''), sum = (l) => l.reduce((h, x) => (Math.imul(h, 31) + x) | 0, 7);
@@ -106,6 +114,7 @@ const planOf = (list, to = []) => {
   }
   return to;
 };
+const said = (tree) => { const p = planOf(tree); if (p.length % 7 === 0) p.push(11, 3); return p; };
 const wantOf = (t) => {
   if (t.text !== undefined) return JSON.stringify(TEXTS[t.text]);
   const [, tag, fixed] = NAMES[t.name], a = { ...fixed }, cls = (a.class || '').split(' ').filter(Boolean); const own = []; delete a.class;
@@ -130,19 +139,19 @@ const count = (l) => { if (process.env.COUNT !== '1' || !l.length) return; const
 //   On the stand-in's elements: `keeps` is what the library should keep for it, `stirred` that this has just changed, for it or something in it.
 class Life {
   constructor([, fns, lists]) {
-    this.fns = fns; this.app = fns.start(); this.errors = []; Object.assign(this, page()); this.tree = []; this.html = []; this.most = this.moved = this.kept = this.off = 0;
+    this.fns = fns; this.app = fns.start(); this.errors = []; Object.assign(this, page()); this.tree = []; this.html = []; this.most = this.moved = this.kept = this.off = 0; this.states = false;
     this.host = reactHost(this.root, { ...fns, react_ui_: (a) => { const ui = lists(fns.react_ui_(a)); return { get todo() { count(ui.todo); return ui.todo; }, get say() { return ui.say; } }; } }, this.app, (m) => this.errors.push(m));
   }
   // which: the program changes its mind while it answers a click on that element, before it has described anything
   turn(tree, which) {
-    const { fns, app, doc, root } = this, last = this.tree, before = this.html, plan = planOf(tree);
+    const { fns, app, doc, root } = this, last = this.tree, before = this.html, plan = said(tree);
     try {
       if (which === undefined || !plan.length) { fns.say(app, plan); fns.quiet(app); doc.moves = doc.added = 0; doc.where.clear(); this.host.turn(); }
       else { fns.later(app, plan); doc.moves = doc.added = 0; doc.where.clear(); this.host.turn(); if (doc.moves + doc.added) return 'something moved though nothing had changed'; fns.quiet(app); const bad = this.answered(tree, which); if (bad) return bad; }
     } catch (e) { return `it stopped: ${e.message}`; }
     const got = root.kids.map(gotOf).join(' '), want = tree.map(wantOf).join(' '); if (want !== got) return `the page isn't what was described\n  ${got}\n  ${want}`;
     if (this.errors.length) return this.errors[0]; const shape = (x) => x.kids.map((k) => ({ x: k, kids: shape(k) })), html = shape(root);
-    if (JSON.stringify(plan) === JSON.stringify(planOf(last)) && doc.moves + doc.added) return 'something moved though nothing changed';
+    if (JSON.stringify(plan) === JSON.stringify(said(last)) && doc.moves + doc.added) return 'something moved though nothing changed';
     // whoever has a key, or stands where it stood, is still the same; and how many had to move
     let bad = '', twice = false; const again = new Map(), names = (l) => JSON.stringify(l.map((w) => [w.name, w.key, w.text !== undefined])), same = (was, now, old, cur, me) => {
       let least = 0; const ranks = [], used = new Set(), met = (i, j) => { again.set(now[i].id, was[j]); return same(was[j].kids, now[i].kids, old[j].kids, cur[i].kids, cur[i].x); };
@@ -156,24 +165,35 @@ class Life {
       return least + least_;
     };
     same(last, tree, before, html, root); if (bad) return bad; this.moved += doc.moves;
-    this.tree = tree; this.html = html; bad = this.shown(again); if (bad) return bad;
+    this.tree = tree; this.html = html; bad = this.shown(again, which === undefined || !plan.length ? 0 : 1); if (bad) return bad;
     // the library's own rows say the same as the page
-    const T = numbers(fns.table(app)), U = numbers(fns.around(app)), E = this.host.el(); let live = 0; const look = (n, x) => {
-      live++; if (T[3 * n] & 4 && E[n] !== x) bad = `row ${n} stands for another element`; if (!!(T[3 * n] & 2) !== (x.nodeType === 3)) bad = `row ${n} is of another kind`;
-      let c = T[3 * n + 2]; for (const k of x.kids) { if (!c) { bad = `row ${n} has too few in it`; return; } if (U[c] !== n) bad = `row ${c} is in the wrong place`; look(c, k); c = T[3 * c + 1]; } if (c) bad = `row ${n} has too many in it`;
+    const T = numbers(fns.table(app)), U = numbers(fns.around(app)), M = numbers(fns.notes(app)), E = this.host.el(); let live = 0; const look = (n, x, t) => {
+      live++; if (t.attrs && M[n] > t.attrs.length + 2) bad = `row ${n} has ${M[n]} notes, for ${t.attrs.length} attributes`; if (T[3 * n] & 4 && E[n] !== x) bad = `row ${n} stands for another element`; if (!!(T[3 * n] & 2) !== (x.nodeType === 3)) bad = `row ${n} is of another kind`;
+      let c = T[3 * n + 2], j = 0; for (const k of x.kids) { if (!c) { bad = `row ${n} has too few in it`; return; } if (U[c] !== n) bad = `row ${c} is in the wrong place`; look(c, k, t.kids[j++]); c = T[3 * c + 1]; } if (c) bad = `row ${n} has too many in it`;
     };
-    look(1, root); this.most = Math.max(this.most, live); if (!bad && Number(fns.rows(app)) > 3 * this.most + 9000) bad = `${fns.rows(app)} rows for at most ${this.most} elements`; return bad;
+    look(1, root, { kids: tree }); this.most = Math.max(this.most, live); if (!bad && Number(fns.rows(app)) > 3 * this.most + 9000) bad = `${fns.rows(app)} rows for at most ${this.most} elements`; return bad;
   }
-  // What the last description skipped, and what the elements keep. again: what each element that was met again was described as before
-  shown(again) {
-    const skipped = new Set(runs(this.app.skipped).pop()), says = runs(this.app.kept).pop(), kept = [], want = (t) => JSON.stringify([t.words, t.before, planOf([t])]); let bad = '';
+  // What was skipped, and what the elements keep. again: what each element that was met again was described as before; from: which run was
+  // the first that described the page. There are more if numbers go on by themselves: then each run must skip whatever hasn't changed since the one before it
+  shown(again, from) {
+    const S = runs(this.app.skipped).slice(from).map((l) => new Set(l)), K = runs(this.app.kept).slice(from), want = (t) => JSON.stringify([t.told, t.before, planOf([t])]); let bad = '', most = 0, kept = [];
     const go = (list, nodes) => list.forEach((t, i) => {
-      if (t.text !== undefined) return; const x = nodes[i].x, g = guard(t), was = again.get(t.id), off = skipped.has(t.id);
+      if (t.text !== undefined) return; const x = nodes[i].x, g = guard(t), was = again.get(t.id), off = S[0].has(t.id); x.grown = 0;
       if (g && !off && was && was.id === t.id && want(was) === want(t) && !x.stirred) bad ||= `${g} described number ${t.id} again though nothing had changed`;
       if (g && off && was && was.told !== t.told) bad ||= `${g} skipped number ${t.id} though it was told something else`; if (off && x.stirred === true) bad ||= `${g} skipped number ${t.id} though something it keeps had changed`; if (off) this.off++; x.stirred = false;
-      if (t.keeps >= 0 && (!off || ahead(t))) { x.keeps ??= t.keeps; kept.push(t.id); if (x.unsure) { x.keeps = says[kept.length]; x.unsure = false; } kept.push(x.keeps); } if (!off) go(t.kids, nodes[i].kids);
+      if (t.keeps >= 0 && (!off || ahead(t))) {
+        this.states = true; x.keeps ??= t.keeps; kept.push(t.id); if (x.unsure) { x.keeps = K[0][kept.length]; x.unsure = false; } kept.push(x.keeps); let more = 0; if (t.keeps >= 200) while (x.keeps % 5 < 2) { x.keeps++; more++; }
+        for (let y = ahead(t) ? x.parentNode : x; y; y = y.parentNode) y.grown = Math.max(y.grown || 0, more); most = Math.max(most, more);      // (what grew before `changed` was asked is in what's described after it)
+      }
+      if (!off) go(t.kids, nodes[i].kids);
     });
-    go(this.tree, this.html); return bad || (says.join() !== kept.join() ? `the elements keep ${says.join() || 'nothing'}, and should ${kept.join() || 'nothing'}` : '');
+    const said = (k) => (K[k].join() !== kept.join() ? `the elements keep ${K[k].join() || 'nothing'}, and should ${kept.join() || 'nothing'}` : ''); this.root.grown = 0; go(this.tree, this.html); bad ||= said(0); if (bad) return bad;
+    if (S.length !== most + 1) return `it took ${S.length} runs to describe the page, and should take ${most + 1}`; if (!most) return '';
+    kept = []; const last = (list, nodes) => list.forEach((t, i) => {
+      if (t.text !== undefined) return; const x = nodes[i].x, off = S[most].has(t.id); if (guard(t) && off !== (x.grown < most)) bad ||= `the last run ${off ? 'skipped' : 'described'} number ${t.id}, in which ${x.grown < most ? 'nothing' : 'something'} had changed`;
+      if (t.keeps >= 0 && (!off || ahead(t))) kept.push(t.id, x.keeps); if (!off) last(t.kids, nodes[i].kids);
+    });
+    last(this.tree, this.html); return bad || said(most);
   }
   path(which) { const every = []; (function go(x) { every.push(x); x.kids.forEach(go); })(this.root); const x = every[which % every.length], on = new Set(); for (let y = x; y; y = y.parentNode) on.add(y); return [x, on, every]; }
   stir(x) { x.keeps++; for (let y = x; y; y = y.parentNode) y.stirred = true; }
@@ -181,37 +201,37 @@ class Life {
   // wherever it is in the same element (or only if the click was in it, as long as nobody keeps anything: it makes no difference then); without
   // one it's the next of its name. Only of two with the same key nobody can say which one it is; what they keep is read afterwards.
   answered(tree, which) {
-    const { fns, app } = this, [x, on, every] = this.path(which), heard = [], kept = [], off = [], unsure = new Set(), stirred = [], states = Number(fns.states(app)) !== 0;
+    const { fns, app } = this, [x, on, every] = this.path(which), heard = [], kept = [], off = [], unsure = new Set(), stirred = [], { states } = this; let wild = false;
     const go = (list, was, nodes, sure) => { let at = 0; for (const t of list) {
       if (t.text !== undefined) { if (was[at] && was[at].text !== undefined) at++; continue; }
       const is = (o) => o && o.text === undefined && o.key === t.key && o.name === t.name, hit = nodes.findIndex((o) => on.has(o.x)); if (t.key && was.filter((o) => o.key === t.key).length > 1) sure = false; if (!sure) unsure.add(t.id);
       if (guard(t) === 'row' && !is(was[hit])) { if (was[at] && was[at].key === t.key) at++; off.push(t.id); continue; }
       let j = is(was[at]) ? at : t.key ? was.findIndex(is) : was.findIndex((o, i) => i >= at && is(o)); if (t.key && j !== at && j !== at + 1 && j !== hit && !states) j = -1; if (j >= 0) at = j + 1;
       const y = j < 0 ? null : nodes[j].x, me = y && on.has(y), skip = y && !me && guard(t); if (me && t.asks.includes(1) && t.id % 2) heard.push(t.id); if (skip) off.push(t.id);
-      if (t.keeps >= 0 && (!skip || ahead(t))) { const had = y && y.keeps !== undefined; kept.push(t.id, had ? (y.unsure ? -2 : y.keeps) : t.keeps); if (me && had && sure) stirred.push(y); }
+      if (t.keeps >= 0 && (!skip || ahead(t))) { if (!sure) wild = true; else if (y) y.keeps ??= t.keeps; kept.push(t.id, y ? (y.unsure ? -2 : y.keeps) : t.keeps); if (sure && y && (t.keeps < 100 ? me : t.keeps < 200)) stirred.push(y); }
       if (!skip) go(t.kids, y ? was[j].kids : [], y ? nodes[j].kids : [], sure); if (me && t.asks.includes(1) && !(t.id % 2)) heard.push(t.id);
     } };
     go(tree, this.tree, this.html, true); this.send(x, 'click', {}); const known = (l) => l.filter((id) => !unsure.has(id)).join(), pairs = (l) => l.map((v, i) => (i % 2 ? '' : unsure.has(v) ? '' : `${v}:${l[i + 1]}`)).filter(Boolean), said = numbers(app.heard), K = pairs(runs(app.kept)[0] || []), O = runs(app.skipped)[0] || [], W = pairs(kept);
     if (known(said) !== known(heard)) return `while the page changed, a click was heard by ${known(said) || 'nobody'}, and should be by ${known(heard) || 'nobody'}`; if (known(O) !== known(off)) return `while the page changed, ${known(O) || 'nothing'} was skipped, and should ${known(off) || 'nothing'}`;
     if (K.length !== W.length || K.some((k, i) => k !== W[i] && !W[i].endsWith(':-2'))) return `while the page changed, the elements kept ${K.join() || 'nothing'}, and should ${W.join() || 'nothing'}`;
-    for (const y of every) if (unsure.size && on.has(y) && y.keeps !== undefined && !stirred.includes(y)) { y.unsure = true; for (let q = y; q; q = q.parentNode) q.stirred ||= 'maybe'; } for (const y of stirred) this.stir(y); return '';
+    for (const y of every) if (unsure.size && (wild || on.has(y)) && !stirred.includes(y)) { y.unsure = true; for (let q = y; q; q = q.parentNode) q.stirred ||= 'maybe'; } for (const y of stirred) this.stir(y); return '';
   }
   // Where an event goes: often to an element that's likely to tell something, or right around the last one.
   near(last) { const [x, , every] = this.path(last); return Math.max(0, every.indexOf(x.parentNode)); }
   telling() { const [, , every] = this.path(0), all = []; const go = (list, nodes) => list.forEach((t, i) => { if (t.text !== undefined) return; if (t.key || t.asks.includes(1) || t.keeps >= 0) all.push(nodes[i].x); go(t.kids, nodes[i].kids); }); go(this.tree, this.html); return all.length ? every.indexOf(pick(all)) : 0; }
   // an event reaches whoever asked, from the outside to the inside, in the order of the program
   event(which, kind) {
-    const { fns, app, doc, root, tree } = this, [x, on] = this.path(which), heard = [], kept = [], off = [], stirred = [], again = new Map();
+    const { fns, app, doc, root, tree } = this, [x, on] = this.path(which), heard = [], kept = [], off = [], stirred = [], each = [], again = new Map();
     const go = (list, nodes) => list.forEach((t, j) => {
       if (t.text !== undefined) return; const y = nodes[j].x, hit = on.has(y), skip = guard(t) && !hit, asks = hit && t.asks.includes(kind); again.set(t.id, t);
-      if (asks && t.id % 2) heard.push(t.id); if (skip) off.push(t.id); if (t.keeps >= 0 && (!skip || ahead(t))) { kept.push(t.id, y.keeps); if (hit && kind === 1) stirred.push(y); } if (!skip) go(t.kids, nodes[j].kids); if (asks && !(t.id % 2)) heard.push(t.id);
+      if (asks && t.id % 2) heard.push(t.id); if (skip) off.push(t.id); if (t.keeps >= 0 && (!skip || ahead(t))) { kept.push(t.id, y.keeps); if (t.keeps >= 100 && t.keeps < 200) each.push(y); else if (t.keeps < 100 && hit && kind === 1) stirred.push(y); } if (!skip) go(t.kids, nodes[j].kids); if (asks && !(t.id % 2)) heard.push(t.id);
     });
     go(tree, this.html); fns.quiet(app); doc.moves = doc.added = 0; const was = root.kids.map(gotOf).join(' '); try { this.send(x, EVENT[kind], { key: 'a' }); } catch (e) { return `an event stopped it: ${e.message}`; }
     const says = numbers(app.heard).join(), K = runs(app.kept), O = runs(app.skipped); if (says !== heard.join()) return `${EVENT[kind]} was heard by ${says || 'nobody'}, and should be by ${heard.join() || 'nobody'}`;
     if (doc.moves + doc.added) return 'an event moved something'; if (root.kids.map(gotOf).join(' ') !== was) return 'an event changed the page';
-    if (K.length !== (heard.length || stirred.length ? 2 : K.length && 1)) return `an event made it describe the page ${K.length} times`; if (!K.length) return '';
+    if (K.length) stirred.push(...each); if (K.length !== (heard.length || stirred.length ? 2 : K.length && 1)) return `an event made it describe the page ${K.length} times`; if (!K.length) return '';
     if (K[0].join() !== kept.join()) return `while an event was answered, the elements kept ${K[0].join() || 'nothing'}, and should ${kept.join() || 'nothing'}`; if (O[0].join() !== off.join()) return `while an event was answered, ${O[0].join() || 'nothing'} was skipped, and should ${off.join() || 'nothing'}`;
-    for (const y of stirred) this.stir(y); return K.length > 1 ? this.shown(new Map([...again, ...(function all(l, to = []) { for (const t of l) if (t.kids) { to.push([t.id, t]); all(t.kids, to); } return to; })(tree)])) : '';
+    for (const y of stirred) this.stir(y); return K.length > 1 ? this.shown(new Map([...again, ...(function all(l, to = []) { for (const t of l) if (t.kids) { to.push([t.id, t]); all(t.kids, to); } return to; })(tree)]), 1) : '';
   }
 }
 // what the program noted each time it described the page
@@ -250,10 +270,20 @@ const smaller = (side, steps) => {
   let turns = 0, events = 0, bad = 0, moved = 0, kept = 0, off = 0;
   for (const side of sides) for (let g = 0; g < N / 20 && bad < 3; g++) {
     if (process.env.ONE && +process.env.ONE !== g) continue; seed = SEED + g * 7919 + 1; for (let i = 0; i < 4; i++) rnd(2); keeping = g % 3 > 0; const life = new Life(side), steps = []; let tree = kids(4), wrong = '';
-    for (let i = 0; i < 20 && !wrong; i++) {
-      if (i) tree = change(tree); steps.push({ tree, which: i && often(25) ? (often(70) ? life.telling() : rnd(9999)) : undefined }); wrong = life.turn(tree, steps.at(-1).which); turns++;
-      for (let e = 0, last = 0; e < 2 && !wrong; e++) { last = e && often(50) ? life.near(last) : often(40) ? life.telling() : rnd(9999); steps.push({ on: last, kind: pick(KINDS) }); wrong = life.event(steps.at(-1).on, steps.at(-1).kind); events++; }
-      if (!wrong) continue; bad++; console.log(`WRONG (${side[0]}, ONE=${g}): ${wrong.slice(0, 600)}`); if (process.env.QUICK === '1') process.exit(1); const few = smaller(side, steps);
+    const show = (next, which) => { if (wrong) return; tree = next; steps.push({ tree, which }); turns++; wrong = life.turn(tree, which); }, happen = (on, kind) => { if (wrong) return; steps.push({ on, kind }); events++; wrong = life.event(on, kind); };
+    // one that keeps something is clicked, goes, and comes back while the program answers a click on what it was in
+    const comeback = () => {
+      const all = [], go = (list, nodes, around) => list.forEach((t, i) => { if (!t.kids) return; if (t.key && t.keeps >= 0 && t.keeps < 100) all.push([t, nodes[i].x, around]); go(t.kids, nodes[i].kids, nodes[i].x); }); go(life.tree, life.html, life.root); if (!all.length) return;
+      const [t, x, around] = pick(all), without = life.tree.map(copy), at = (y) => life.path(0)[2].indexOf(y), drop = (list) => { const i = list.findIndex((o) => o.id === t.id); if (i >= 0) { list.splice(i, 1); return list; } for (const o of list) { const l = o.kids && drop(o.kids); if (l) return l; } return null; };
+      const list = drop(without); happen(at(x), 1); show(without); if (wrong || at(around) < 0) return; const next = without.map(copy), same = (a, b) => { if (a === list) return b; for (let i = 0; i < a.length; i++) { const l = a[i].kids && same(a[i].kids, b[i].kids); if (l) return l; } return null; }, l = same(without, next); l.splice(rnd(l.length + 1), 0, copy(t)); show(next, at(around));
+    };
+    show(tree);
+    for (let i = 0; i < 19 && !wrong; i++) {
+      const what = rnd(100); if (what < 8) comeback(); else if (what < 16) { const had = tree; show(unasked(tree)); show(had.map(copy)); } else show(change(tree), often(25) ? (often(70) ? life.telling() : rnd(9999)) : undefined);
+      for (let e = 0, last = 0; e < 2 && !wrong; e++) { last = e && often(50) ? life.near(last) : often(40) ? life.telling() : rnd(9999); happen(last, pick(KINDS)); }
+    }
+    if (wrong) {
+      bad++; console.log(`WRONG (${side[0]}, ONE=${g}): ${wrong.slice(0, 600)}`); if (process.env.QUICK === '1') process.exit(1); const few = smaller(side, steps);
       if (few) console.log(few.map((x) => (x.tree ? `  ${x.which !== undefined ? `while a click on ${x.which} is answered: ` : ''}${x.tree.map(wantOf).join(' ')}   keys ${keysOf(x.tree)}   ${JSON.stringify(planOf(x.tree))}` : `  ${EVENT[x.kind]} on ${x.on}`)).join('\n') + `\n  ${play(side, few)}`);
     }
     moved += life.moved; kept += life.kept; off += life.off;

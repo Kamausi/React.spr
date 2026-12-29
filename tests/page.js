@@ -18,10 +18,12 @@ fn view(a: inout App) {
 
   a.sure = react.check(ui, "Sure", a.sure); react.put(ui, "p#sure", if a.sure { "yes" } else { "no" })
 
+  react.open(ui, "div"); if react.left(ui) { a.log = a.log + "away " }
   if a.editing {
     react.open(ui, "input#note"); react.set(ui, "value", a.note); a.note = react.typed(ui, a.note); if react.left(ui) { a.log = a.log + "left " }; react.close(ui)
     if react.entered(ui) { a.editing = false; a.log = a.log + "entered " }
   } else if react.button(ui, "Edit") { a.editing = true }
+  react.close(ui)
   react.put(ui, "p#log", a.log)
 
   react.open(ui, "svg#drawing[viewBox=\\"0 0 10 10\\"][width=100]"); react.empty(ui, "circle[cx=5][cy=5][r=4]"); react.open(ui, "foreignObject"); react.put(ui, "p#inside", "text"); react.close(ui); react.close(ui)
@@ -60,13 +62,14 @@ fn more(i: int) -> str { var s = char(97 + i % 26); while len(s) < 8000 { s = s 
   // yes or no
   await p.click('label:text("Sure")'); same('ticked', [await text('#sure'), await p.isChecked('label input')], ['yes', true]); await p.click('label input'); same('and not any more', [await text('#sure'), await p.isChecked('label input')], ['no', false]);
   // a field that's taken away while it has the focus
-  await press('Edit'); await p.click('#note'); await p.keyboard.type('hi'); await p.keyboard.press('Enter'); same('Enter in a field that goes', [await text('#log'), await p.locator('#note').count()], ['entered ', 0]);
-  await press('Edit'); same('it still knows what was typed', await p.inputValue('#note'), 'hi'); await p.click('#note'); await p.click('#says'); same('leaving a field', await text('#log'), 'entered left ');
+  await press('Edit'); await p.click('#note'); await p.keyboard.type('hi'); await p.evaluate(() => { const go = Element.prototype.remove; Element.prototype.remove = function () { const x = document.activeElement; if (this.contains(x)) x.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); go.call(this); }; });      // (as some browsers do: nobody is to hear of it)
+  await p.keyboard.press('Enter'); same('Enter in a field that goes', [await text('#log'), await p.locator('#note').count()], ['entered ', 0]);
+  await press('Edit'); same('it still knows what was typed', await p.inputValue('#note'), 'hi'); await p.click('#note'); await p.click('#says'); same('leaving a field', await text('#log'), 'entered away left ');
   // drawings
   same('a drawing', await p.evaluate(() => { const s = document.querySelector('#drawing'), c = s.firstChild, w = document.querySelector('#inside'); return [s.namespaceURI, c.namespaceURI, c.getBoundingClientRect().width > 60, w.namespaceURI]; }), ['http://www.w3.org/2000/svg', 'http://www.w3.org/2000/svg', true, 'http://www.w3.org/1999/xhtml']);
   // what might be dangerous
   same('addresses', await p.evaluate(() => [...document.querySelectorAll('a')].slice(0, 2).map((x) => x.getAttribute('href'))), ['https://example.com/a?b=1&c=2', null]); await p.click('a:text-is("bad")'); await p.click('#marks'); same('nothing in a text is read as HTML, and no attribute runs', [await p.title(), await text('#marks'), await p.locator('#marks i').count()], ['a <title> & more', '<i>1 < 2</i>', 0]);
-  await p.click('#stays'); same('what the browser would do is stopped', [p.url().includes('#elsewhere'), await text('#log')], [false, 'entered left clicked ']);
+  await p.click('#stays'); same('what the browser would do is stopped', [p.url().includes('#elsewhere'), await text('#log')], [false, 'entered away left clicked ']);
   // a field that takes only digits, in rows that are skipped as long as nothing has changed: what was refused goes again
   const fields = () => p.evaluate(() => [...document.querySelectorAll('#digits input')].map((x) => x.value)); await p.click('#digits p:nth-child(2) input'); await p.keyboard.press('End'); await p.keyboard.type('2x3'); same('only digits, in all three fields', await fields(), ['123', '123', '123']); await p.keyboard.type('y'); same('and nothing else', await fields(), ['123', '123', '123']);
   // texts that get longer and longer: the program's memory grows, and moves, while they are read
@@ -77,5 +80,6 @@ fn more(i: int) -> str { var s = char(97 + i % 26); while len(s) < 8000 { s = s 
   same('no mistakes', errors, []);
   // a mistake in the program is said on the page
   await press('Break').catch(() => {}); same('a mistake is shown', [await p.isVisible('#oops'), errors.length], [true, 1]);
+  await p.fill(name, 'more'); await p.click('label input'); same('and nothing goes on from there', [errors.length, await text('#sure')], [1, 'no']);
   await b.close(); fs.rmSync(dir, { recursive: true }); console.log(`page: ${all} checks, ${bad} wrong`); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
