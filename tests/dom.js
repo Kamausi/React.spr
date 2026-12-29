@@ -12,7 +12,7 @@ class Node {
   insertBefore(x, next) {
     if (next === x || (next && next.parentNode !== this)) throw new Error('insertBefore: not a child of this element');
     if (x instanceof Fragment) { for (const k of [...x.kids]) this.insertBefore(k, next); return x; }
-    if (x.parentNode && !(x.parentNode instanceof Fragment)) this.ownerDocument.moves++; else this.ownerDocument.added++;
+    const doc = this.ownerDocument; if (x.parentNode && !(x.parentNode instanceof Fragment)) { doc.moves++; doc.where.set(this, (doc.where.get(this) || 0) + 1); } else doc.added++;
     x.remove(); const i = next ? this.kids.indexOf(next) : this.kids.length; this.kids.splice(i, 0, x); x.parentNode = this; return x;
   }
   appendChild(x) { return this.insertBefore(x, null); }
@@ -53,7 +53,7 @@ class Element extends Node {
   inner() { return this.kids.map((k) => k.html()).join(''); }
 }
 function page() {
-  const doc = { moves: 0, added: 0, title: '', activeElement: null, waiting: [] }, make = (n) => new Element(doc, HTML, n);
+  const doc = { moves: 0, added: 0, where: new Map(), title: '', activeElement: null, waiting: [] }, make = (n) => new Element(doc, HTML, n);
   Object.assign(doc, { createElement: make, createElementNS: (ns, n) => new Element(doc, ns, n), createTextNode: (s) => new Text(doc, s), createDocumentFragment: () => new Fragment(doc), head: make('head') });
   doc.defaultView = { requestAnimationFrame: (f) => doc.waiting.push(f) }; const root = make('div');
   // as a browser would: the event goes to whoever listens at the root

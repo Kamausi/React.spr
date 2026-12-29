@@ -28,7 +28,7 @@ function reactHost(root, fns, app, complain) {
     if (k === 'value' && types(x)) { if (x.localName === 'select') later.push([x, v]); else if (x.value !== v) x.value = v; }
     else if (k === 'checked') x.checked = v !== '';
     else if (k[0] === '.') x.classList.add(k.slice(1));
-    else if (!unsafe(k, v)) x.setAttribute(k, v);
+    else if (unsafe(k, v)) x.removeAttribute(k); else x.setAttribute(k, v);      // (a copy, or the one that was there before, may have another)
   };
   const unset = (x, k) => { if (k === 'value' && types(x)) x.value = ''; else if (k === 'checked') x.checked = false; else if (k[0] === '.') x.classList.remove(k.slice(1)); else x.removeAttribute(k); };
   // (every kind of element is made once, and copied from then on)

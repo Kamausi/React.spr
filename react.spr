@@ -197,7 +197,7 @@ fn this(u: UI) -> int {
 # Tells the page where new ones go: into the open element, before the child that's expected.
 fn here(u: UI) {
   let f = open_at(u, at(u, DEEP)); var next = f.spot; var place = f.place
-  if f.slow != 0 { if let z = u.slow[f.slow] { if len(u.came) == z.came { next = z.first; place = z.base } else { next = 0 - 1 } } }
+  if f.slow != 0 { if let z = u.slow[f.slow] { if len(u.came) == z.came { next = z.first } else { next = 0 - 1 } } }
   if at(u, HERE) == f.n && at(u, HERE_NEXT) == next { return }
   reach(u)
   if next < 0 { tell(u, ASIDE); tell(u, f.n) } else { if next > 0 { known(u, next, f.n, place) }; tell(u, INTO); tell(u, f.n); tell(u, next) }
@@ -287,7 +287,7 @@ fn done(u: UI, d: int) {
   let made = at(u, MADE); let copy = at(u, COPY); if made == 0 || copy != 0 && copy != d { return }
   let n = open_at(u, d).n; tell(u, CLOSE); to(u, MODEL_LAST, n)
   if copy == 0 { to(u, MODEL, n); to(u, MODEL_MANY, len(u.node) - n) } else { to(u, COPY, 0) }
-  if made == d { to(u, MADE, 0); to(u, QUIET, 0) } else { to(u, QUIET, ALWAYS) }
+  if made == d { to(u, MADE, 0); to(u, QUIET, 0) }
 }
 
 # ---- what isn't where it was ----
@@ -457,7 +457,7 @@ fn find(u: UI, name: str, k: int, what: int) -> int {
   pause(u); let slow = u.slow; let left = u.left; let node = u.node; let table = u.table; let s = open_at(u, at(u, DEEP)).slow
   if (if let z = slow[s] { z.steps < 0 && z.table == 0 } else { false }) { make_table(u, s) }
   if let z = slow[s] {
-    if k != 0 && z.least <= z.most && (k < z.least || k > z.most) { return 0 }
+    if z.least <= z.most && (k < z.least || k > z.most) { return 0 }
     if z.table != 0 {
       let e = seek(u, z, name, k, what); if e == 0 { return 0 }
       let n = table[e] or 0; try { table[e] = 0 - n } else { }
