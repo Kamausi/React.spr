@@ -11,12 +11,14 @@ class Node {
   remove() { const p = this.parentNode; if (!p) return; p.kids.splice(p.kids.indexOf(this), 1); this.parentNode = null; }
   insertBefore(x, next) {
     if (next === x || (next && next.parentNode !== this)) throw new Error('insertBefore: not a child of this element');
-    if (x.parentNode) this.ownerDocument.moves++; else this.ownerDocument.added++;
+    if (x instanceof Fragment) { for (const k of [...x.kids]) this.insertBefore(k, next); return x; }
+    if (x.parentNode && !(x.parentNode instanceof Fragment)) this.ownerDocument.moves++; else this.ownerDocument.added++;
     x.remove(); const i = next ? this.kids.indexOf(next) : this.kids.length; this.kids.splice(i, 0, x); x.parentNode = this; return x;
   }
   appendChild(x) { return this.insertBefore(x, null); }
   contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; }
 }
+class Fragment extends Node { constructor(doc) { super(doc); this.nodeType = 11; } }      // (what's in one of these isn't on the page yet)
 class Text extends Node {
   constructor(doc, s) { super(doc); this.nodeValue = String(s); this.nodeType = 3; }
   cloneNode() { return new Text(this.ownerDocument, this.nodeValue); }
@@ -52,7 +54,7 @@ class Element extends Node {
 }
 function page() {
   const doc = { moves: 0, added: 0, title: '', activeElement: null, waiting: [] }, make = (n) => new Element(doc, HTML, n);
-  Object.assign(doc, { createElement: make, createElementNS: (ns, n) => new Element(doc, ns, n), createTextNode: (s) => new Text(doc, s), head: make('head') });
+  Object.assign(doc, { createElement: make, createElementNS: (ns, n) => new Element(doc, ns, n), createTextNode: (s) => new Text(doc, s), createDocumentFragment: () => new Fragment(doc), head: make('head') });
   doc.defaultView = { requestAnimationFrame: (f) => doc.waiting.push(f) }; const root = make('div');
   // as a browser would: the event goes to whoever listens at the root
   const send = (target, kind, more = {}) => { const e = { target, stopped: false, preventDefault() { this.stopped = true; }, ...more }; for (const [k, f] of root.heard) if (k === kind) f(e); return e.stopped; };

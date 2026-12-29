@@ -19,12 +19,14 @@ fn view(a: inout App) {
   react.close(ui)
   react.open(ui, "table.table"); react.open(ui, "tbody")
   for r in a.data {
-    react.key(ui, r.id); react.open(ui, "tr"); if r.id == a.chosen { react.set(ui, "class", "danger") }
-    react.put(ui, "td.col-md-1", str(r.id))
-    react.open(ui, "td.col-md-4"); if press(ui, "a", r.label) { a.chosen = r.id }; react.close(ui)
-    react.open(ui, "td.col-md-1"); react.open(ui, "a"); if react.clicked(ui) { gone = r.id }; react.open(ui, "span.glyphicon.glyphicon-remove[aria-hidden=true]"); react.close(ui); react.close(ui); react.close(ui)
-    react.open(ui, "td.col-md-6"); react.close(ui)
-    react.close(ui)
+    if react.row(ui, "tr", r.id, r.label, if r.id == a.chosen { 1 } else { 0 }) {
+      if r.id == a.chosen { react.set(ui, "class", "danger") }
+      react.put(ui, "td.col-md-1", str(r.id))
+      react.open(ui, "td.col-md-4"); if press(ui, "a", r.label) { a.chosen = r.id }; react.close(ui)
+      react.open(ui, "td.col-md-1"); react.open(ui, "a"); if react.clicked(ui) { gone = r.id }; react.empty(ui, "span.glyphicon.glyphicon-remove[aria-hidden=true]"); react.close(ui); react.close(ui)
+      react.empty(ui, "td.col-md-6")
+      react.close(ui)
+    }
   }
   react.close(ui); react.close(ui); react.close(ui)
   if gone != 0 { a.data = without(a.data, gone) }

@@ -4,7 +4,8 @@ Web pages with buttons, forms and lists, written in [Sprout](https://github.com/
 React. You describe the page as it should be now; React.spr finds out what's different and changes only that. A page is
 one HTML file with everything in it, and the program in it runs as WebAssembly.
 
-**This is an early version.** It works and it's tested, but it's still growing, and its speed is being worked on right now.
+**This is an early version.** It works and it's tested, but it's still growing. How fast it is next to React and the others is
+being measured right now.
 
 ```nim
 import react
@@ -40,11 +41,13 @@ Then open `todo.html`. It needs no server and nothing from the net.
 | | |
 |---|---|
 | `react.open(ui, "div.card")` ... `react.close(ui)` | an element with whatever is described in between; its name can have classes, an id and attributes, as in a style sheet |
-| `react.put(ui, "h1", "Hello")`, `react.text(ui, s)` | an element with only text in it; just text. Text is never read as HTML |
+| `react.put(ui, "h1", "Hello")`, `react.text(ui, s)`, `react.empty(ui, "hr")` | an element with only text in it; just text; an element with nothing in it. Text is never read as HTML |
 | `react.set(ui, "href", s)`, `react.flag(ui, "disabled", yes)`, `react.class_if(ui, "chosen", yes)`, `react.style(ui, css)` | attributes of the element that's open |
 | `react.button(ui, label)`, `react.link(ui, label, url)`, `react.input(ui, now, hint)`, `react.check(ui, label, now)` | things to use. They give back what happened: a click, or what's in the field now |
 | `react.clicked(ui)`, `react.double_clicked(ui)`, `react.submitted(ui)`, `react.focused(ui)`, `react.left(ui)`, `react.typed(ui, now)`, `react.entered(ui)` | what happened to the element that's open |
 | `react.key(ui, id)` | what the next element is called: the rows of a list keep what's in them when they move |
+| `if react.row(ui, "li", id, name, price) { ...; react.close(ui) }` | a row of a long list, with a key. It says whether there's anything new to show in it: what's in it depends only on that text and that number. If they're as they were, the row stays as it is and is closed already |
+| `if react.changed(ui, name, count) { ... }` | the same for any other element that's open |
 | `react.state(ui, "open", 0)`, `react.get(ui, s)`, `react.let_be(ui, s, v)` | a number that an element keeps for as long as it's on the page |
 | `react.fresh(ui)`, `react.frame(ui)`, `react.stop(ui)` | is it new; another turn with the next picture; the browser isn't to do what it would do by itself |
 

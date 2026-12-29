@@ -40,10 +40,10 @@ if (require.main === module) (async () => {
       const ch = new MessageChannel(), wait = () => new Promise((r) => { ch.port1.onmessage = r; ch.port2.postMessage(0); }), rest = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))), all = [];
       for (let i = 0; i < n; i++) {
         document.querySelector('#clear').click(); await wait(); for (const b of before) { document.querySelector(b).click(); await wait(); } await rest(); await rest();
-        const x = document.querySelector(what), t0 = performance.now(); x.click(); await wait(); const t1 = performance.now(); document.body.offsetHeight; const t2 = performance.now(); all.push([t1 - t0, t2 - t0]);
+        const x = document.querySelector(what), t0 = performance.now(); x.click(); for (let j = 0; j < 30; j++) await 0; const t1 = performance.now(); document.body.offsetHeight; const t2 = performance.now(); all.push([t1 - t0, t2 - t0]);
       }
       const tb = document.querySelector('tbody'), rows = [...tb.children];
-      return { all, says: [rows.length, rows.filter((r) => r.className === 'danger').length, rows.filter((r) => r.textContent.endsWith('!!!')).length, rows.slice(0, 7).map((r) => Number(r.firstChild.textContent) - Number(rows[0].firstChild.textContent)).join(' '), rows[0] ? rows[0].outerHTML.replace(/ class=""/g, '').replace(/<!--.*?-->/g, '').replace(/>[^<]+</g, '><') : ''].join(' | ') };
+      return { all, says: [rows.length, rows.filter((r) => r.className === 'danger').length, rows.filter((r) => r.textContent.endsWith('!!!')).length, rows.slice(0, 7).map((r) => Number(r.firstChild.textContent) - Number(rows[0].firstChild.textContent)).join(' '), rows[0] ? rows[0].outerHTML.replace(/ class=""/g, '').replace(/<!--.*?-->/g, '').replace(/>[^<]+</g, '><').replace(/<(\w+) ([^>]+)>/g, (m, t, a) => `<${t} ${a.match(/[\w-]+="[^"]*"/g).sort().join(' ')}>`) : ''].join(' | ') };
     }, [before, what, n]);
     (T[k + ' ' + l] ||= []).push(...res.all); if (want[k] === undefined) want[k] = res.says; else if (want[k] !== res.says) console.log(`${k}: ${l} shows something else:\n  ${res.says}\n  ${want[k]}`);
   }

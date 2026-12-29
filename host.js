@@ -5,7 +5,7 @@ function reactHost(root, fns, app, complain) {
   // (the numbers are those in react.spr)
   const EVENTS = ['', 'click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'keyup', 'focusin', 'focusout', 'pointerdown', 'pointermove', 'pointerup', 'contextmenu', 'wheel'], INPUT = 3, SUBMIT = 5, KEYDOWN = 6, KEYUP = 7;
   const doc = root.ownerDocument, win = doc.defaultView, SVG = 'http://www.w3.org/2000/svg', ui = fns.react_ui_(app);
-  const el = [null, root], specs = new Map(), waiting = [], sheets = []; let busy = false, asked = 0, before = 0, stats = { turns: 0, events: 0 };
+  let el = [null, root]; const specs = new Map(), waiting = [], sheets = []; let busy = false, asked = 0, before = 0, stats = { turns: 0, events: 0 };
 
   // "button.wide#go[type=button]" -> its tag, and what's set on it from the start
   const spec = (s) => {
@@ -41,38 +41,37 @@ function reactHost(root, fns, app, complain) {
   const pathsOf = (m) => { const all = [[]], go = (x, path) => { let to = [...path, 0]; for (let c = x.firstChild; c; c = c.nextSibling) { all.push(to); go(c, to); to = [...to, 1]; } }; go(m, []); return all; };
 
   // Does what `todo` says. Nothing here calls the program, so its lists stay where they are.
+  //   cur: the element that's being made, and what's around it in `open`; top, next: where it goes when it's done
+  //   model: what `cur` is a copy of, with the paths to what's in it
   const act = () => {
     const list = ui.todo, n = list.length; if (!n) return;
-    const v = list.view(), I = new Int32Array(v.buffer, v.byteOffset, 2 * n), W = ui.say.read(), open = [];
-    let i = 0, w = 0, top = null, next = null, cur = null, last = null, mine = null, model = null, paths = null;
-    const num = () => I[2 * i++], put = (x) => { if (cur) cur.appendChild(x); else top.insertBefore(x, next); last = x; };
+    const W = ui.say.read(), v = list.view(), I = new Int32Array(v.buffer, v.byteOffset, 2 * n), open = [], asides = new Map();      // (the texts first: reading a long one may move the program's memory)
+    let i = 0, w = 0, top = null, next = null, cur = null, last = null, model = null, paths = null, now = null;
+    const num = () => I[2 * i++], put = (x) => { if (cur) cur.appendChild(x); else top.insertBefore(x, next); };
+    const which = () => { const k = I[2 * i++]; if (k > 0) return el[k]; if (!k) return cur; let x = cur; for (const step of (paths ||= pathsOf(model))[-k]) x = step ? x.nextSibling : x.firstChild; return x; };
     while (i < n) switch (num()) {
       case 1: { const id = num(), up = el[num()]; let k = num(); if (k < 8) { let c = up.firstChild; while (k-- > 0) c = c.nextSibling; el[id] = c; } else el[id] = up.childNodes[k]; break; }
-      case 2: el[num()].nodeValue = W[w++]; break;
-      case 3: set(el[num()], W[w++], W[w++]); break;
-      case 4: unset(el[num()], W[w++]); break;
-      case 5: top = el[num()]; next = el[num()]; cur = last = mine = null; break;
-      case 6: open.push(cur); cur = make(W[w++], cur || top); break;
-      case 7: set(cur, W[w++], W[w++]); break;
-      case 8: put(doc.createTextNode(W[w++])); break;
-      case 9: { const x = cur; cur = open.pop(); put(x); break; }
-      case 10: {      // like the first of those before it
-        if (last !== mine) { model = last; paths = null; }
-        const x = model.cloneNode(true); let k = num(); if (k && !paths) paths = pathsOf(model);
-        while (k-- > 0) { let y = x; for (const step of paths[num()]) y = step ? y.nextSibling : y.firstChild; if (num()) set(y, W[w++], W[w++]); else y.nodeValue = W[w++]; }
-        put(x); mine = x; break;
-      }
-      case 11: { const x = el[num()]; if (top.moveBefore) top.moveBefore(x, next); else top.insertBefore(x, next); last = x; break; }
-      case 12: { const p = el[num()]; let c = p.childNodes[num()]; for (let k = num(); k > 0; k--) { const a = c.nextSibling; c.remove(); c = a; } break; }
-      case 13: el[num()].textContent = ''; break;
-      case 14: el[num()] = undefined; break;
-      case 15: { const kind = num(); root.addEventListener(EVENTS[kind], (e) => happened(kind, e)); break; }
-      case 16: { const x = el[num()]; later.push([x, null]); break; }
-      case 17: doc.title = W[w++]; break;
-      case 18: { const k = num(); if (!sheets[k]) { sheets[k] = doc.createElement('style'); doc.head.appendChild(sheets[k]); } sheets[k].textContent = W[w++]; break; }
+      case 2: which().nodeValue = W[w++]; break;
+      case 3: set(which(), W[w++], W[w++]); break;
+      case 4: unset(which(), W[w++]); break;
+      case 5: top = el[num()]; next = el[num()]; break;
+      case 6: open.push(cur); cur = make(W[w++], cur || top.around || top); break;
+      case 7: put(doc.createTextNode(W[w++])); break;
+      case 8: last = cur; cur = open.pop(); if (last.parentNode !== cur || !cur) put(last); break;
+      case 9: el[num()] = last; break;
+      case 10: { const m = el[num()]; if (m !== model) { model = m; paths = null; } open.push(cur); cur = m.cloneNode(true); break; }
+      case 11: for (let k = num(); k > 0; k--) { const many = num(); while (cur.childNodes.length > many) cur.lastChild.remove(); if (k > 1) { open.push(cur); cur = cur.lastChild; } } break;
+      case 12: { const up = el[num()]; top = asides.get(up); if (!top) { asides.set(up, top = doc.createDocumentFragment()); top.around = up; } next = null; break; }
+      case 13: { const f = asides.get(top); let k = num(); if (k === f.childNodes.length) top.insertBefore(f, next); else while (k-- > 0) top.insertBefore(f.firstChild, next); break; }
+      case 14: { const x = el[num()]; if (top.moveBefore) top.moveBefore(x, next); else top.insertBefore(x, next); break; }
+      case 15: { const p = el[num()]; let c = p.childNodes[num()]; for (let k = num(); k > 0; k--) { const a = c.nextSibling; c.remove(); c = a; } break; }
+      case 16: el[num()].textContent = ''; break;
+      case 17: { const kind = num(); root.addEventListener(EVENTS[kind], (e) => happened(kind, e)); break; }
+      case 18: { const to = num(); (now ||= [null, root])[to] = el[num()]; break; }
+      case 19: el = now || [null, root]; break;
       default: throw new Error('the page and React.spr are of different versions');
     }
-    if (later.length) { const all = later; later = []; for (const [x, v] of all) if (v === null) x.focus(); else if (x.value !== v) x.value = v; }
+    if (later.length) { const all = later; later = []; for (const [x, v] of all) if (x.value !== v) x.value = v; }
   };
 
   // One turn: the program describes the page, and what's different is done.
@@ -95,5 +94,5 @@ function reactHost(root, fns, app, complain) {
     let answer; busy = true; try { answer = fns.react_event_(app, kind, path.reverse(), typed, [e.clientX || 0, e.clientY || 0, e.button || 0]); } catch (x) { complain(String(x && x.message || x)); throw x; } finally { busy = false; }
     if (answer & 2) e.preventDefault(); if (answer & 1) turn();
   };
-  return { turn, app, stats, el };
+  return { turn, app, stats, el: () => el };
 }

@@ -18,476 +18,636 @@
 
 # ---- what there is ----
 
-# `now` holds the numbers that change all the time. These are their places in it.
-let CUR = 0                # the element that's open
-let SPOT = 1               # which of its children is expected next; 0: none
-let LAST = 2               # the child before that; 0: none
-let PLACE = 3              # how many children the real page has before that
-let MARK = 4               # which of its marks is expected next; 0: none
-let NEW = 5                # its first new child, if it's been on the page itself; 0: none
-let SLOW = 6               # where its rows in `slow` begin, if its children come in another order; 0: they don't
-let DEEP = 7               # how many elements are open
-let KEY = 8                # what the next element is called; 0: nothing
-let TURN = 9               # how many turns there have been
-let WHAT = 10              # 0: the page is described. Otherwise the kind of event that's being answered
-let LOST = 11              # how many of the open elements aren't on the page (only while an event is answered)
-let FREE = 12              # rows in `node` that nobody uses, in a chain
-let GONE = 13              # elements that have left the page, with all that's in them, in a chain
-let FREE_MARK = 14
-let FREE_OWN = 15
-let ASKED = 16             # which kinds of events anybody has asked for so far
-let AGAIN = 17             # 1: somebody wants another turn
-let STOPS = 18             # 1: what the browser would do by itself after this event isn't wanted
-let MOVING = 19            # 1: somebody wants another turn with the next picture
-let HITS = 20              # how many elements the event happened to: the page, something in it, something in that, ...
+# Every element and every text on the page has a number. The page itself is number 1, and what's made later has a higher
+# one than what was made before: that's why an element and all that's in it lie side by side, in the order of the page.
+struct Node {
+  called: int,            # its key; 0: none
+  bits: int,              # IS_ELEMENT or IS_TEXT, KNOWN, and which kinds of events it asks for (`bit_of`)
+  next: int,              # the one after it, in the same element; 0: none
+  down: int,              # the first one in it
+  marks: int              # the first of its marks
+}
+let IS_ELEMENT = 1
+let IS_TEXT = 2
+let KNOWN = 4             # the page's own half knows where it is
 
-# A node is an element or a text, and has a row of eight numbers in `node`. Node 0 is nobody, node 1 is the page.
-let CALLED = 0             # its key; 0: none
-let UP = 1                 # what it's in
-let DOWN = 2               # the first in it
-let NEXT = 3               # the one after it
-let MARKS = 4              # the first of its marks
-let OWNS = 5               # the first of the things that it keeps
-let BITS = 6               # IS_TEXT, KNOWN, and which kinds of events it asks for: 4 for the first kind, 8 for the second, ...
-let BORN = 7               # the turn in which it was made
-let IS_TEXT = 1
-let KNOWN = 2              # the page's own half knows where it is
+# Something that belongs to an element. They stand in the order in which the program last asked for them.
+struct Mark {
+  next: int,              # the one after it, on the same element; 0: none
+  kind: int,              # SET, KEEPS or SHOWS. Below 0 on a copy of an element, which has none of its own yet
+  on: int,                # which element
+  name: str,
+  value: str,             # what the attribute says, or what `changed` was given
+  number: int             # what `state` keeps, or what `changed` was given
+}
+let SET = 1               # an attribute, or a class (".name")
+let KEEPS = 2             # a number that the element keeps (`state`)
+let SHOWS = 3             # what was shown in it last (`changed`)
 
-# What the page has to do (`act` in host.js).
-let FIND = 1
-let SAY = 2
-let SET = 3
-let UNSET = 4
-let INTO = 5
-let OPEN = 6
-let WITH = 7
-let TEXT = 8
-let CLOSE = 9
-let LIKE = 10
-let MOVE = 11
-let DROP = 12
-let CLEAR = 13
-let FORGET = 14
-let LISTEN = 15
-let FOCUS = 16
-let TITLE = 17
-let STYLE = 18
+# An element that's open: what's described belongs into the last one of them.
+struct Open {
+  n: int,                 # which one; 0: it isn't on the page. That's only possible while an event is answered
+  spot: int,              # which of its children is expected next; 0: none
+  last: int,              # the child before that; 0: none
+  place: int,             # how many children the page has before that
+  mark: int,              # which of its marks is expected next; 0: none
+  slow: int               # which of `slow` is about its children; 0: so far they've come in the order in which they are on the page
+}
 
-# Kinds of events (`EVENTS` in host.js).
+# When a child with a key comes that isn't the one that was expected, it's noted from then on, until the element around
+# them is closed, which ones come and which don't. What the page has to do follows from that at the end (`order`).
+struct Slow {
+  base: int,              # how many children the page has before the first of those that this is about. Places are counted from there
+  first: int,             # that first one
+  came: int,              # where its notes start in `came`,
+  left: int,              # and in `left`
+  table: int,             # where they start in `table`; 0: there's no table yet
+  mask: int,              # how many places that has, less 1
+  steps: int,             # how many more children may be looked at one by one before there's a table
+  least: int,             # the keys of all that are left lie between these two,
+  most: int               # unless this is the smaller one: then nobody has looked at them all yet
+}
+struct Came {             # children that have come one after the other: either they stood side by side on the page before, or they're new
+  first: int,             # the first one; `next` leads to the others
+  place: int,             # where that stands on the page; -1: they're new
+  many: int,
+  best: int,              # if these stay where they are: how many can, of all that came until here; -1: they do stay
+  before: int             # and the ones before these among those; -1: none
+}
+struct Left { first: int, place: int }      # children side by side that haven't come yet: `next` leads from one to the other
+
+struct UI {
+  now: [int],             # numbers that change all the time: their places are below
+  opened: [Open],         # the elements that are open. The page itself is at 1
+  node: [Node],
+  up: [int],              # for each node: what it's in
+  words: [str],           # for each node: its name, or what the text says
+  mark: [Mark],
+  slow: [Slow],
+  came: [Came],
+  left: [Left],           # in the order in which they are on the page
+  table: [int],
+  hits: [int],            # what an event happened to: the page, something in it, something in that, ...
+  typed: [str],           # what was typed, or which key it was
+  moved: [float],         # numbers that came with the event
+  todo: [int],            # what the page has to do
+  say: [str]              # and the texts for that
+}
+
+# The places in `now`
+let DEEP = 0              # how many elements are open
+let KEY = 1               # what the next element is called; 0: nothing
+let WHAT = 2              # 0: the page is described. Otherwise the kind of event that's being answered
+let QUIET = 3             # when an element is closed that's no deeper than this, the page has to know
+let MADE = 4              # how deep the outermost of the elements is that are being made; 0: none is
+let COPY = 5              # how deep the copy is that's being filled in; 0: there's none
+let MODEL = 6             # which element the next one like it is copied from; 0: none
+let MODEL_LAST = 7        # the last one that looks like it: the next has to come right after this
+let MODEL_MANY = 8        # how many nodes it has
+let HERE = 9              # where the page puts new ones: in which element,
+let HERE_NEXT = 10        # and before which of its children; 0: at the end; -1: aside, until their order is known
+let TURN = 11             # how many turns there have been
+let ASKED = 12            # which kinds of events anybody has asked for so far
+let HITS = 13             # how many elements the event happened to
+let HEARD = 14            # 1: somebody was waiting for this event
+let AGAIN = 15            # 1: somebody wants another turn
+let STOPS = 16            # 1: what the browser would do by itself after this event isn't wanted
+let MOVING = 17           # 1: somebody wants another turn with the next picture
+let TIDY = 18             # how many nodes there were when the lists were last cleaned up,
+let TIDIED = 19           # and in which turn that was
+let DROPPED = 20          # 1: something has left the page since then
+let STATES = 21           # 1: there are elements that keep something (`state`)
+
+let ALWAYS = 1000000000   # for QUIET: every element that's closed is one that's being made
+let SHUT = 2000000000     # for `place`: `changed` has said that there's nothing new in it, so nothing more can come
+
+# What the page can do (`act` in host.js knows these numbers too). Where it says "which", that's a number that the page
+# knows (`known`), or 0 for the element that's being made, or, below 0, how far on it is in the copy that's being filled in.
+let FIND = 1              # number, around, place: that child of `around` has this number
+let SAY = 2               # which; text
+let ATTR = 3              # which; name, value
+let UNATTR = 4            # which; name
+let INTO = 5              # around, next: new ones go into `around`, before `next`, or to its end if that's 0
+let OPEN = 6              # name: starts an element
+let TEXT = 7              # text
+let CLOSE = 8             # the element is done
+let NAME = 9              # number: that's the number of the one that was just done
+let LIKE = 10             # number: starts an element that's a copy of that one
+let CUT = 11              # how many, and for each a number: the copy ends here. So many children of it stay, of the last of those so many, ...
+let ASIDE = 12            # around: new ones are kept aside for now
+let TAKE = 13             # how many: the first of those that were kept aside for `around` go there
+let MOVE = 14             # number: this one goes there
+let DROP = 15             # around, place, how many
+let CLEAR = 16            # around: everything in it goes
+let LISTEN = 17           # kind
+let KEEP = 18             # new number, old number: another number for one that the page knows
+let KEPT = 19             # and all others are forgotten
+
+# Kinds of events (`EVENTS` in host.js)
 let CLICK = 1
 let INPUT = 3
 let SUBMIT = 5
 let KEYDOWN = 6
 
-struct UI {
-  now: [int],
-  node: [int],            # eight numbers for each node
-  words: [str],           # its name, or what a text says
-  mark: [int],            # two numbers for each thing that was set on an element: the next one, and the turn that last looked for it
-  mark_text: [str],       # its name and its value
-  own: [int],             # two numbers for each thing that an element keeps (`state`): the next one, and its value
-  own_text: [str],        # its name and its text
-  back: [int],            # eight numbers for each element that's open: what the one around it expects next, and where it is
-  slow: [int],            # children that come in another order than before (`astray`)
-  hits: [int],            # what the event happened to
-  typed: [str],           # what was typed, or which key it was
-  moved: [float],         # numbers that came with it
-  todo: [int],            # what the page has to do
-  say: [str],             # and the texts for that
-  sheets: [str]
-}
-
 fn ui() -> UI {
+  let nothing = Node { called: 0, bits: 0, next: 0, down: 0, marks: 0 }; let shut = Open { n: 0, spot: 0, last: 0, place: 0, mark: 0, slow: 0 }
   UI {
-    now: array(24, 0), node: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, KNOWN, 0], words: ["", "page"], mark: [0, 0], mark_text: ["", ""], own: [0, 0], own_text: ["", ""], back: array(256, 0), slow: [0], hits: [0, 1],
-    typed: [""], moved: array(8, 0.0), todo: [], say: [], sheets: []
+    now: array(24, 0), opened: [shut, shut], node: [nothing, Node { called: 0, bits: IS_ELEMENT | KNOWN, next: 0, down: 0, marks: 0 }], up: [0, 0], words: ["", "page"],
+    mark: [Mark { next: 0, kind: 0, on: 0, name: "", value: "", number: 0 }],
+    slow: [Slow { base: 0, first: 0, came: 0, left: 0, table: 0, mask: 0, steps: 0, least: 0, most: 0 }], came: [], left: [], table: [0], hits: [0, 1], typed: [""], moved: array(8, 0.0), todo: [], say: []
   }
 }
 
 fn at(u: UI, i: int) -> int <pure> { u.now[i] or 0 }
 fn to(u: UI, i: int, v: int) { let now = u.now; try { now[i] = v } else { } }
-fn of(u: UI, n: int, what: int) -> int <pure> { u.node[8 * n + what] or 0 }
-fn change_node(u: UI, n: int, what: int, v: int) { let node = u.node; try { node[8 * n + what] = v } else { } }
-fn is_new(u: UI, n: int) -> bool { of(u, n, BORN) == at(u, TURN) }
+fn bits_of(u: UI, n: int) -> int { if let x = u.node[n] { x.bits } else { 0 } }
+fn next_of(u: UI, n: int) -> int { if let x = u.node[n] { x.next } else { 0 } }
+fn down_of(u: UI, n: int) -> int { if let x = u.node[n] { x.down } else { 0 } }
+fn marks_of(u: UI, n: int) -> int { if let x = u.node[n] { x.marks } else { 0 } }
+fn let_next(u: UI, n: int, v: int) { let node = u.node; try { node[n].next = v } else { } }
+fn let_down(u: UI, n: int, v: int) { let node = u.node; try { node[n].down = v } else { } }
+fn let_bits(u: UI, n: int, v: int) { let node = u.node; try { node[n].bits = v } else { } }
+fn open_at(u: UI, d: int) -> Open <pure> { u.opened[d] or Open { n: 0, spot: 0, last: 0, place: 0, mark: 0, slow: 0 } }
+# The child after `last` in the element that's open at d: `n`.
+fn chain(u: UI, d: int, last: int, n: int) { if last != 0 { let_next(u, last, n) } else { let_down(u, open_at(u, d).n, n) } }
 
 # ---- what the page has to do ----
 
 fn tell(u: UI, x: int) { push(u.todo, x) }
-fn tell_to(u: UI, what: int, n: int, s: str) { push(u.todo, what); push(u.todo, n); push(u.say, s) }
+fn say(u: UI, s: str) { push(u.say, s) }
 
 # Tells the page's own half where the element is that's open: from the nearest one around it that it knows, one step
 # after the other.
 fn reach(u: UI) {
-  let back = u.back; let deep = at(u, DEEP); var d = deep
-  while d > 1 && of(u, back[8 * d + 6] or 0, BITS) & KNOWN == 0 { d -= 1 }
-  while d < deep { d += 1; known(u, back[8 * d + 6] or 0, back[8 * d + 7] or 0, back[8 * d + 5] or 0) }
+  let deep = at(u, DEEP); var d = deep
+  while d > 1 && bits_of(u, open_at(u, d).n) & KNOWN == 0 { d -= 1 }
+  while d < deep { d += 1; let around = open_at(u, d - 1); known(u, open_at(u, d).n, around.n, around.place - 1) }
 }
 fn known(u: UI, n: int, around: int, place: int) {
-  let bits = of(u, n, BITS)
-  if bits & KNOWN == 0 { tell(u, FIND); tell(u, n); tell(u, around); tell(u, place); change_node(u, n, BITS, bits | KNOWN) }
+  let bits = bits_of(u, n)
+  if bits & KNOWN == 0 { tell(u, FIND); tell(u, n); tell(u, around); tell(u, place); let_bits(u, n, bits | KNOWN) }
+}
+# What the page calls the open element.
+fn this(u: UI) -> int {
+  let n = open_at(u, at(u, DEEP)).n; let copy = at(u, COPY)
+  if copy != 0 { return open_at(u, copy).n - n }
+  if at(u, MADE) != 0 { return 0 }
+  reach(u); n
+}
+# Tells the page where new ones go: into the open element, before the child that's expected.
+fn here(u: UI) {
+  let f = open_at(u, at(u, DEEP)); var next = f.spot; var place = f.place
+  if f.slow != 0 { if let z = u.slow[f.slow] { if len(u.came) == z.came { next = z.first; place = z.base } else { next = 0 - 1 } } }
+  if at(u, HERE) == f.n && at(u, HERE_NEXT) == next { return }
+  reach(u)
+  if next < 0 { tell(u, ASIDE); tell(u, f.n) } else { if next > 0 { known(u, next, f.n, place) }; tell(u, INTO); tell(u, f.n); tell(u, next) }
+  to(u, HERE, f.n); to(u, HERE_NEXT, next)
 }
 
 # ---- one element after the other ----
 
 # What the next element is called: rows of a list keep their name when they move, and whatever is in them moves along.
 # Any number but 0.
-fn key(u: UI, k: int) requires k != 0 { to(u, KEY, k) }
+fn key(u: UI, k: int) requires k != 0 { let now = u.now; try { now[KEY] = k } else { } }
 
 # Opens an element. What's described from here on is in it, until it's closed. Its name may also say its classes, its
 # id and attributes that stay as they are, as in a style sheet: "button.wide", "input#name[type=text]".
 fn open(u: UI, name: str) requires len(name) > 0 {
-  let now = u.now; let node = u.node; let n = at(u, SPOT); let k = at(u, KEY)
-  if n != 0 && (node[8 * n] or 0) == k && at(u, SLOW) + at(u, LOST) == 0 && (u.words[n] or "") == name && (node[8 * n + BITS] or 0) & IS_TEXT == 0 {
-    enter(now, u.back, n, node[8 * n + NEXT] or 0, at(u, PLACE), 1, node[8 * n + DOWN] or 0, node[8 * n + MARKS] or 0)
-  } else { astray(u, name, k) }
+  let now = u.now; let opened = u.opened; let d = now[DEEP] or 0; let k = now[KEY] or 0
+  if let f = opened[d] { if let x = u.node[f.spot] {
+    if x.called == k && x.bits & IS_ELEMENT != 0 && (u.words[f.spot] or "") == name {
+      let marks = if (now[WHAT] or 0) == 0 { x.marks } else { 0 }
+      try { opened[d] = Open { n: f.n, spot: x.next, last: f.spot, place: f.place + 1, mark: f.mark, slow: f.slow } } else { }
+      try { opened[d + 1] = Open { n: f.spot, spot: x.down, last: 0, place: 0, mark: marks, slow: 0 } } else { }      # (there's room: somebody has been this deep before)
+      try { now[DEEP] = d + 1 } else { }
+      if k != 0 { try { now[KEY] = 0 } else { } }
+      return
+    }
+  } }
+  astray(u, name, k)
 }
-# n: which one; after: what's expected after it; place: where it is among the children that the real page has;
-# one: 1 if it's one of those, 0 if it's new
-fn enter(now: [int], back: [int], n: int, after: int, place: int, one: int, down: int, marks: int) {
-  let b = 8 * (now[DEEP] or 0) + 8
-  if b + 8 > len(back) { for i in 0..256 { push(back, 0) } }
-  try {
-    back[b] = after; back[b + 1] = now[MARK]; back[b + 2] = now[PLACE] + one; back[b + 3] = now[NEW]; back[b + 4] = now[SLOW]; back[b + 5] = place; back[b + 6] = n; back[b + 7] = now[CUR]
-    now[DEEP] = now[DEEP] + 1; now[CUR] = n; now[SPOT] = down; now[LAST] = 0; now[PLACE] = 0; now[MARK] = marks; now[NEW] = 0; now[SLOW] = 0; now[KEY] = 0
-  } else { }
+# (One that wasn't expected.)
+fn enter(u: UI, f: Open) {
+  let opened = u.opened; let d = at(u, DEEP) + 1
+  if d < len(opened) { try { opened[d] = f } else { } } else { push(opened, f) }
+  to(u, DEEP, d); to(u, KEY, 0)
 }
 
-fn close(u: UI) requires at(u, DEEP) > 1 {
-  if at(u, LOST) > 0 { to(u, LOST, at(u, LOST) - 1) } else {
-    if at(u, SPOT) != 0 || at(u, MARK) != 0 || at(u, NEW) != 0 || at(u, SLOW) != 0 { settle(u) }
-    leave(u.now, u.back)
-  }
-}
-fn leave(now: [int], back: [int]) {
-  try {
-    let b = 8 * now[DEEP]; let n = now[CUR]
-    now[SPOT] = back[b]; now[MARK] = back[b + 1]; now[PLACE] = back[b + 2]; now[NEW] = back[b + 3]; now[SLOW] = back[b + 4]; now[CUR] = back[b + 7]
-    now[LAST] = n; now[DEEP] = now[DEEP] - 1
-  } else { }
+fn close(u: UI) requires (u.now[DEEP] or 0) > 1 {
+  let now = u.now; let d = now[DEEP] or 0
+  if let f = u.opened[d] { if f.spot | f.mark | f.slow == 0 && d > (now[QUIET] or 0) { try { now[DEEP] = d - 1 } else { }; return } }
+  settle(u); done(u, d); to(u, DEEP, d - 1)
 }
 
 # Text, just as it is: nothing in it is read as HTML.
 fn text(u: UI, s: str) {
-  let n = at(u, SPOT); let old = n != 0 && at(u, SLOW) == 0 && of(u, n, BITS) & IS_TEXT != 0
-  if at(u, WHAT) != 0 { if old && at(u, LOST) == 0 { pass(u, n) } } else if old {
-    if (u.words[n] or "") != s { reword(u, n, s, at(u, PLACE)) }
-    pass(u, n)
-  } else { astray_text(u, s) }
-}
-fn pass(u: UI, n: int) {
-  let now = u.now; let after = of(u, n, NEXT)
-  try { now[SPOT] = after; now[LAST] = n; now[PLACE] = now[PLACE] + 1 } else { }
+  let opened = u.opened; let d = u.now[DEEP] or 0
+  if let f = opened[d] { if let x = u.node[f.spot] { if x.bits & IS_TEXT != 0 {
+    if (u.words[f.spot] or "") != s { reword(u, f.spot, s, f.place) }
+    try { opened[d] = Open { n: f.n, spot: x.next, last: f.spot, place: f.place + 1, mark: f.mark, slow: f.slow } } else { }
+    return
+  } } }
+  astray_text(u, s)
 }
 fn reword(u: UI, n: int, s: str, place: int) {
-  let words = u.words; try { words[n] = s } else { }
-  reach(u); known(u, n, at(u, CUR), place); tell_to(u, SAY, n, s)
+  if at(u, WHAT) != 0 { return }
+  let words = u.words; let copy = at(u, COPY); try { words[n] = s } else { }
+  if copy != 0 { tell(u, SAY); tell(u, open_at(u, copy).n - n) } else { reach(u); known(u, n, open_at(u, at(u, DEEP)).n, place); tell(u, SAY); tell(u, n) }
+  say(u, s)
 }
 
 # An element with only text in it: react.put(ui, "h1", "Hello")
-fn put(u: UI, name: str, s: str) requires len(name) > 0 { open(u, name); text(u, s); close(u) }
+fn put(u: UI, name: str, s: str) requires len(name) > 0 {
+  let now = u.now; let node = u.node; let words = u.words; let opened = u.opened; let d = now[DEEP] or 0; let k = now[KEY] or 0
+  if let f = opened[d] { if let x = node[f.spot] { if let c = node[x.down] {
+    if x.called == k && x.marks == 0 && c.bits & IS_TEXT != 0 && c.next == 0 && (words[f.spot] or "") == name && (words[x.down] or "") == s {      # it's as it was
+      try { opened[d] = Open { n: f.n, spot: x.next, last: f.spot, place: f.place + 1, mark: f.mark, slow: f.slow } } else { }
+      if k != 0 { try { now[KEY] = 0 } else { } }
+      return
+    }
+  } } }
+  open(u, name); text(u, s); close(u)
+}
+# An element with nothing in it: react.empty(ui, "hr")
+fn empty(u: UI, name: str) requires len(name) > 0 { open(u, name); close(u) }
+
+# ---- when an element is closed ----
+
+# What was expected in the open element, and hasn't come, goes.
+fn settle(u: UI) {
+  let d = at(u, DEEP); let f = open_at(u, d)
+  if at(u, WHAT) != 0 { if f.slow != 0 { forget_slow(u) }; return }
+  if f.mark != 0 { unmark(u, 0) }
+  if f.slow != 0 { order(u); forget_slow(u) } else if f.spot != 0 {
+    if at(u, COPY) != 0 { cut(u) } else { var many = 0; var n = f.spot; while n != 0 { many += 1; n = next_of(u, n) }; drop(u, 0, many) }
+  }
+}
+# One that was being made is ready. The next one that comes after it and has the same name will be a copy of it.
+fn done(u: UI, d: int) {
+  let made = at(u, MADE); let copy = at(u, COPY); if made == 0 || copy != 0 && copy != d { return }
+  let n = open_at(u, d).n; tell(u, CLOSE); to(u, MODEL_LAST, n)
+  if copy == 0 { to(u, MODEL, n); to(u, MODEL_MANY, len(u.node) - n) } else { to(u, COPY, 0) }
+  if made == d { to(u, MADE, 0); to(u, QUIET, 0) } else { to(u, QUIET, ALWAYS) }
+}
 
 # ---- what isn't where it was ----
 
-# A new node, before `after` and behind the last one.
-fn make(u: UI, name: str, k: int, bits: int, after: int) -> int {
-  let node = u.node; let words = u.words
-  if at(u, FREE) == 0 { take_apart(u, 1) }
-  if at(u, FREE) == 0 {      # room for 256 more
-    var n = len(words)
-    for i in 0..256 { push(node, 0); push(node, 0); push(node, 0); push(node, if i < 255 { n + i + 1 } else { 0 }); push(node, 0); push(node, 0); push(node, 0); push(node, 0); push(words, "") }
-    to(u, FREE, n)
-  }
-  let n = at(u, FREE); let cur = at(u, CUR); let turn = at(u, TURN); to(u, FREE, of(u, n, NEXT))
-  try { let r = 8 * n; node[r] = k; node[r + 1] = cur; node[r + 2] = 0; node[r + 3] = after; node[r + 4] = 0; node[r + 5] = 0; node[r + 6] = bits; node[r + 7] = turn } else { }
-  try { words[n] = name } else { }
-  n
-}
-# Puts a new node where the page is now. (In a slow stretch, `order` puts everything in its place at the end.)
-fn add(u: UI, name: str, k: int, bits: int) -> int {
-  let n = make(u, name, k, bits, at(u, SPOT))
-  if at(u, SLOW) != 0 { line_up(u, n, 0 - 1) } else {
-    if at(u, LAST) != 0 { change_node(u, at(u, LAST), NEXT, n) } else { change_node(u, at(u, CUR), DOWN, n) }
-    if at(u, NEW) == 0 && !is_new(u, at(u, CUR)) { to(u, NEW, n) }
-  }
-  n
-}
-
-# An element comes that wasn't expected here. Without a key, those before the next one of its name are gone. With one,
-# all children that are left are looked up by their keys from here on, until the element around them is closed.
-fn astray(u: UI, name: str, k: int) {
-  let asked = at(u, WHAT) != 0
-  if at(u, LOST) != 0 { to(u, LOST, at(u, LOST) + 1); to(u, KEY, 0); return }
-  if at(u, SLOW) == 0 && at(u, SPOT) != 0 && (k != 0 || asked) { slow_down(u) }
-  if at(u, SLOW) == 0 && !asked && at(u, SPOT) != 0 && skip_to(u, name) {
-    let n = at(u, SPOT); enter(u.now, u.back, n, of(u, n, NEXT), at(u, PLACE), 1, of(u, n, DOWN), of(u, n, MARKS)); return
-  }
-  if at(u, SLOW) != 0 {
-    let e = seek(u, name, k, 0)
-    if e != 0 { let n = taken(u, e); enter(u.now, u.back, n, 0, (u.slow[at(u, SLOW) + 3] or 0) + (u.slow[e + 1] or 0), 0, of(u, n, DOWN), of(u, n, MARKS)); return }
-  }
-  if asked { to(u, LOST, 1); to(u, KEY, 0) } else { let n = add(u, name, k, 0); enter(u.now, u.back, n, at(u, SPOT), 0, 0, 0, 0) }
-}
-fn astray_text(u: UI, s: str) {
-  if at(u, SLOW) != 0 {
-    let e = seek(u, "", 0, IS_TEXT)
-    if e != 0 {
-      let n = taken(u, e); if (u.words[n] or "") != s { reword(u, n, s, (u.slow[at(u, SLOW) + 3] or 0) + (u.slow[e + 1] or 0)) }
-      return
+# An element comes that wasn't expected here. Without a key, those before the next one of its name are gone. With one, it
+# may be anywhere among those that are left.
+fn astray(u: UI, name: str, k: int) requires open_at(u, at(u, DEEP)).place != SHUT {
+  let d = at(u, DEEP); let f = open_at(u, d)
+  if at(u, WHAT) != 0 { let n = look(u, name, k); enter(u, Open { n: n, spot: down_of(u, n), last: 0, place: 0, mark: 0, slow: 0 }); return }
+  if at(u, COPY) != 0 { cut(u) } else if at(u, MADE) == 0 {
+    if f.slow == 0 && f.spot != 0 { if k != 0 { slow_down(u) } else if skip_to(u, name) { open(u, name); return } }
+    if open_at(u, d).slow != 0 {
+      let n = find(u, name, k, IS_ELEMENT)
+      if n != 0 { enter(u, Open { n: n, spot: down_of(u, n), last: 0, place: 0, mark: marks_of(u, n), slow: 0 }); return }
     }
   }
-  let n = add(u, s, 0, IS_TEXT); to(u, LAST, n)
+  add(u, name, k)
+}
+fn astray_text(u: UI, s: str) requires open_at(u, at(u, DEEP)).place != SHUT {
+  if at(u, WHAT) != 0 { return }
+  if open_at(u, at(u, DEEP)).slow != 0 {
+    let n = find(u, "", 0, IS_TEXT)
+    if n != 0 { if (u.words[n] or "") != s { reword(u, n, s, open_at(u, at(u, DEEP)).place - 1) }; return }
+  }
+  if at(u, COPY) != 0 { cut(u) }
+  if at(u, MADE) == 0 { here(u) }
+  let n = make(u, s, 0, IS_TEXT); hang(u, n); tell(u, TEXT); say(u, s)
+}
+
+# While an event is answered, nothing moves, and an element that wasn't expected is only looked up: 0 if it isn't there.
+# Without a key, it's the next one of its name.
+fn look(u: UI, name: str, k: int) -> int {
+  let opened = u.opened; let d = at(u, DEEP); let f = open_at(u, d); var n = f.spot
+  if f.n == 0 { return 0 }
+  if k == 0 { while n != 0 && !is_it(u, n, name, 0) { n = next_of(u, n) } } else {
+    let after = next_of(u, n); let hit = hit_in(u, d, f.n)
+    if is_it(u, after, name, k) { n = after } else if is_it(u, hit, name, k) { n = hit }
+    else if at(u, STATES) == 0 { return 0 }      # (then it makes no difference which one it is)
+    else {
+      if f.slow == 0 {
+        push(u.slow, Slow { base: 0, first: 0, came: len(u.came), left: len(u.left), table: 0, mask: 0, steps: 0, least: 0, most: 0 })
+        push(u.left, Left { first: down_of(u, f.n), place: 0 }); try { opened[d].slow = len(u.slow) - 1 } else { }
+        make_table(u, len(u.slow) - 1)
+      }
+      n = 0; if let z = u.slow[open_at(u, d).slow] { let e = seek(u, z, name, k, IS_ELEMENT); if e != 0 { n = u.table[e] or 0 } }
+    }
+  }
+  if n != 0 { try { opened[d].spot = next_of(u, n) } else { } }
+  n
+}
+fn is_it(u: UI, n: int, name: str, k: int) -> bool { if let x = u.node[n] { x.called == k && x.bits & IS_ELEMENT != 0 && (u.words[n] or "") == name } else { false } }
+# Which child of n, the open element at d, the event happened to; 0: none
+fn hit_in(u: UI, d: int, n: int) -> int { if d < at(u, HITS) && (u.hits[d] or 0) == n { u.hits[d + 1] or 0 } else { 0 } }
+
+# A new node.
+fn make(u: UI, name: str, k: int, bits: int) -> int {
+  let n = len(u.node); push(u.node, Node { called: k, bits: bits, next: 0, down: 0, marks: 0 }); push(u.up, open_at(u, at(u, DEEP)).n); push(u.words, name); n
+}
+# Puts a new node where the page is now: after the last child of the open element, and before the one that's expected.
+fn hang(u: UI, n: int) {
+  let opened = u.opened; let slow = u.slow; let came = u.came; let d = at(u, DEEP); let f = open_at(u, d)
+  chain(u, d, f.last, n)
+  if let z = slow[f.slow] {
+    if f.slow != 0 && len(came) > z.came {
+      let c = len(came) - 1; if place_at(u, c) < 0 { try { came[c].many = came[c].many + 1 } else { } } else { push(came, Came { first: n, place: 0 - 1, many: 1, best: 0, before: 0 - 1 }) }
+      try { opened[d].last = n } else { }
+      return
+    }
+    if f.slow != 0 { try { slow[f.slow].base = z.base + 1 } else { } } else { let_next(u, n, f.spot) }
+  }
+  try { opened[d] = Open { n: f.n, spot: f.spot, last: n, place: f.place + 1, mark: f.mark, slow: f.slow } } else { }
+}
+
+# A new element: a copy of the one before, if that has the same name and was just made too.
+fn add(u: UI, name: str, k: int) {
+  let d = at(u, DEEP); let m = at(u, MODEL)
+  if at(u, MADE) == 0 { here(u); to(u, MADE, d + 1) }
+  if m != 0 && open_at(u, d).last == at(u, MODEL_LAST) && at(u, MODEL_MANY) > 1 && (u.words[m] or "") == name {
+    let bits = bits_of(u, m); if bits & KNOWN == 0 { tell(u, NAME); tell(u, m); let_bits(u, m, bits | KNOWN) }
+    let n = copy_of(u, m, at(u, MODEL_MANY), k); hang(u, n); tell(u, LIKE); tell(u, m)
+    enter(u, Open { n: n, spot: down_of(u, n), last: 0, place: 0, mark: marks_of(u, n), slow: 0 }); to(u, COPY, d + 1); to(u, QUIET, d + 1)
+  } else {
+    let n = make(u, name, k, IS_ELEMENT); hang(u, n); tell(u, OPEN); say(u, name)
+    enter(u, Open { n: n, spot: 0, last: 0, place: 0, mark: 0, slow: 0 }); to(u, QUIET, ALWAYS)
+  }
+}
+# A copy of m and all that's in it: `many` nodes, side by side.
+fn copy_of(u: UI, m: int, many: int, k: int) -> int {
+  let node = u.node; let up = u.up; let words = u.words; let n = len(node); let by = n - m
+  for i in m..m + many {
+    if let x = node[i] {
+      push(node, Node { called: x.called, bits: x.bits - (x.bits & KNOWN), next: if x.next != 0 { x.next + by } else { 0 }, down: if x.down != 0 { x.down + by } else { 0 }, marks: if x.marks != 0 { copy_marks(u, x.marks, i + by) } else { 0 } })
+      push(up, (up[i] or 0) + by); push(words, words[i] or "")
+    }
+  }
+  try { node[n].called = k } else { }
+  try { up[n] = open_at(u, at(u, DEEP)).n } else { }
+  n
+}
+fn copy_marks(u: UI, first: int, on: int) -> int {
+  let mark = u.mark; let start = len(mark); var m = first
+  while m != 0 {
+    if let x = mark[m] { push(mark, Mark { next: if x.next != 0 { len(mark) + 1 } else { 0 }, kind: if x.kind == SET || x.kind < 0 { x.kind } else { 0 - x.kind }, on: on, name: x.name, value: x.value, number: x.number }); m = x.next } else { m = 0 }
+  }
+  start
+}
+# From here on, the copy that's being filled in isn't like the one it's a copy of: what hasn't been reached yet goes,
+# and the rest is made one by one.
+fn cut(u: UI) {
+  let opened = u.opened; let node = u.node; let up = u.up; let words = u.words; let copy = at(u, COPY); let deep = at(u, DEEP); var first = 0; var d = deep
+  while d >= copy && first == 0 { first = open_at(u, d).spot; d -= 1 }
+  if first != 0 { while len(node) > first { try { let a = pop(node); let b = pop(up); let c = pop(words) } else { } } }
+  tell(u, CUT); tell(u, deep - copy + 1)
+  for e in copy..deep + 1 { let f = open_at(u, e); tell(u, f.place); chain(u, e, f.last, 0); try { opened[e].spot = 0 } else { } }
+  to(u, COPY, 0); to(u, QUIET, ALWAYS)
 }
 
 # Is there one of this name further on, without a key? Then those before it are gone. But nobody with a key goes like
 # that, because it may still come: then all that are left are looked up from here on.
 fn skip_to(u: UI, name: str) -> bool {
-  let first = at(u, SPOT); var n = first; var many = 0; var keyed = false
-  while n != 0 && !(of(u, n, CALLED) == 0 && of(u, n, BITS) & IS_TEXT == 0 && (u.words[n] or "") == name) { if of(u, n, CALLED) != 0 { keyed = true }; n = of(u, n, NEXT); many += 1 }
-  if n == 0 { return false }
+  var n = open_at(u, at(u, DEEP)).spot; var many = 0; var keyed = false; var found = false
+  while n != 0 && !found { if let x = u.node[n] {
+    if x.called != 0 { keyed = true } else if x.bits & IS_ELEMENT != 0 && (u.words[n] or "") == name { found = true }
+    if !found { n = x.next; many += 1 }
+  } else { n = 0 } }
+  if !found { return false }
   if keyed { slow_down(u); return false }
-  drop(u, first, n, many); to(u, SPOT, n); true
+  drop(u, n, many); true
 }
-# Takes `many` children off the page, from `first` to the one before `until`. They come after LAST.
-fn drop(u: UI, first: int, until: int, many: int) {
-  let place = at(u, PLACE); let cur = at(u, CUR)
-  if at(u, LAST) != 0 { change_node(u, at(u, LAST), NEXT, until) } else { change_node(u, cur, DOWN, until) }
-  reach(u)
-  if until == 0 && place == 0 { tell(u, CLEAR); tell(u, cur) } else { tell(u, DROP); tell(u, cur); tell(u, place); tell(u, many) }
-  var n = first; while n != until { let after = of(u, n, NEXT); throw_away(u, n); n = after }
-}
-fn throw_away(u: UI, n: int) { change_node(u, n, NEXT, at(u, GONE)); to(u, GONE, n) }
-
-# Rows of nodes that have left the page can be used again: `most` of them now, the others another time.
-fn take_apart(u: UI, most: int) {
-  var left = most
-  while left > 0 && at(u, GONE) != 0 {
-    let n = at(u, GONE); to(u, GONE, of(u, n, NEXT)); left -= 1
-    var c = of(u, n, DOWN); while c != 0 { let after = of(u, c, NEXT); throw_away(u, c); c = after }
-    var m = of(u, n, MARKS); while m != 0 { let after = u.mark[2 * m] or 0; free_mark(u, m); m = after }
-    let own = u.own; let texts = u.own_text; var o = of(u, n, OWNS)
-    while o != 0 { let after = own[2 * o] or 0; try { own[2 * o] = at(u, FREE_OWN); texts[2 * o + 1] = "" } else { }; to(u, FREE_OWN, o); o = after }
-    if of(u, n, BITS) & KNOWN != 0 { tell(u, FORGET); tell(u, n) }
-    let words = u.words; try { words[n] = "" } else { }
-    change_node(u, n, NEXT, at(u, FREE)); to(u, FREE, n)
-  }
+# Takes `many` children off the page, from the one that's expected to the one before `until`.
+fn drop(u: UI, until: int, many: int) {
+  let opened = u.opened; let d = at(u, DEEP); let f = open_at(u, d); chain(u, d, f.last, until); reach(u); to(u, DROPPED, 1)
+  if until == 0 && f.place == 0 { tell(u, CLEAR); tell(u, f.n) } else { tell(u, DROP); tell(u, f.n); tell(u, f.place); tell(u, many) }
+  try { opened[d].spot = until } else { }
 }
 
 # ---- children in another order ----
 
-# From here on, the children that are left are looked up. In `slow`, from SLOW on:
-#   0: how many places the table has, less 1;  1: the first of the children that are left;  2: how many those are
-#   3: where the first is among the children that the real page has;  4: the child before it;  5: how many have come since
-#   from 6 on: the table: which child, and how many come before it. One that has come again is below 0
-#   and then: the children that have come since, each with the same number, or -1 if it's new
+# From here on, the children that are left are looked up. New ones that come before any other go on the page at once,
+# before the first of those that are left (`here`, `hang`). Later ones are kept aside.
 fn slow_down(u: UI) {
-  if at(u, NEW) != 0 { to(u, PLACE, at(u, PLACE) + show_new(u, at(u, NEW))); to(u, NEW, 0) }      # new ones before them go on the page now
-  let slow = u.slow; let s = len(slow); let first = at(u, SPOT); var many = 0; var n = first; var room = 8
-  while n != 0 { many += 1; n = of(u, n, NEXT) }
-  while room < 2 * many { room = 2 * room }
-  push(slow, room - 1); push(slow, first); push(slow, many); push(slow, at(u, PLACE)); push(slow, at(u, LAST)); push(slow, 0)
-  for i in 0..room { push(slow, 0); push(slow, 0) }
-  n = first
-  for i in 0..many {
-    var p = hash(of(u, n, CALLED)) & (room - 1); while (slow[s + 6 + 2 * p] or 0) != 0 { p = (p + 1) & (room - 1) }
-    try { slow[s + 6 + 2 * p] = n; slow[s + 7 + 2 * p] = i } else { }
-    n = of(u, n, NEXT)
-  }
-  to(u, SLOW, s); to(u, SPOT, 0)
+  let opened = u.opened; let d = at(u, DEEP); let f = open_at(u, d)
+  push(u.slow, Slow { base: f.place, first: f.spot, came: len(u.came), left: len(u.left), table: 0, mask: 0, steps: len(u.node), least: 0, most: 0 - 1 })
+  push(u.left, Left { first: f.spot, place: 0 })
+  try { opened[d] = Open { n: f.n, spot: 0, last: f.last, place: f.place, mark: f.mark, slow: len(u.slow) - 1 } } else { }
 }
-fn hash(k: int) -> int { let h = wrap_mul(k, 0x9e3779b1); (h ^ (h >> 15)) & 0x7fffffff }
+fn place_at(u: UI, i: int) -> int { if let c = u.came[i] { c.place } else { 0 - 1 } }
+fn best_at(u: UI, i: int) -> int { if let c = u.came[i] { c.best } else { 0 } }
+fn place_left(u: UI, i: int) -> int { if let l = u.left[i] { l.place } else { 0 } }
 
-# Where in the table a child is that hasn't come yet; 0 if there's none like it.
-fn seek(u: UI, name: str, k: int, is_text: int) -> int {
-  let slow = u.slow; let s = at(u, SLOW); let mask = slow[s] or 0; var p = hash(k) & mask
-  for i in 0..mask + 1 {
-    let e = s + 6 + 2 * p; let n = slow[e] or 0
-    if n == 0 { return 0 }
-    if n > 0 && of(u, n, CALLED) == k && of(u, n, BITS) & IS_TEXT == is_text && (is_text != 0 || (u.words[n] or "") == name) { return e }
-    p = (p + 1) & mask
+# Those that were coming one after the other are interrupted: what hasn't come of them goes back to what's left.
+fn pause(u: UI) {
+  let opened = u.opened; let came = u.came; let left = u.left; let d = at(u, DEEP); let f = open_at(u, d)
+  if let z = u.slow[f.slow] {
+    let place = f.place - z.base; let c = len(came) - 1; if c >= z.came && place_at(u, c) >= 0 { try { came[c].many = place - came[c].place } else { } }
+    if f.spot != 0 {
+      push(left, Left { first: f.spot, place: place }); var i = len(left) - 1
+      while i > z.left && place_left(u, i - 1) > place { try { left[i] = left[i - 1] } else { }; i -= 1 }
+      try { left[i] = Left { first: f.spot, place: place } } else { }
+      try { opened[d].spot = 0 } else { }
+    }
+  }
+}
+
+# Which one of those that are left is this? It comes now. 0: there's none like it, so it's new.
+fn find(u: UI, name: str, k: int, what: int) -> int {
+  pause(u); let slow = u.slow; let left = u.left; let node = u.node; let table = u.table; let s = open_at(u, at(u, DEEP)).slow
+  if (if let z = slow[s] { z.steps < 0 && z.table == 0 } else { false }) { make_table(u, s) }
+  if let z = slow[s] {
+    if k != 0 && z.least <= z.most && (k < z.least || k > z.most) { return 0 }
+    if z.table != 0 {
+      let e = seek(u, z, name, k, what); if e == 0 { return 0 }
+      let n = table[e] or 0; try { table[e] = 0 - n } else { }
+      return comes(u, n, table[e + 1] or 0, 0)
+    }
+    var steps = z.steps; var least = 9007199254740991; var most = 0 - 9007199254740991
+    for i in z.left..len(left) { if let l = left[i] {
+      var n = l.first; var before = 0; var place = l.place
+      while n != 0 { if let x = node[n] {
+        if x.called == k && x.bits & what != 0 && (what == IS_TEXT || (u.words[n] or "") == name) {
+          if before != 0 { let_next(u, before, 0) } else { for j in i..len(left) - 1 { try { left[j] = left[j + 1] } else { } }; try { let gone = pop(left) } else { } }
+          try { slow[s].steps = steps } else { }
+          return comes(u, n, place, x.next)
+        }
+        least = min(least, x.called); most = max(most, x.called); before = n; n = x.next; place += 1; steps -= 1
+      } else { n = 0 } }
+    } }
+    try { slow[s] = Slow { base: z.base, first: z.first, came: z.came, left: z.left, table: 0, mask: 0, steps: steps, least: least, most: most } } else { }
   }
   0
 }
-fn taken(u: UI, e: int) -> int {
-  let slow = u.slow; let n = slow[e] or 0; let rank = slow[e + 1] or 0
-  try { slow[e] = 0 - n } else { }
-  line_up(u, n, rank); n
+# n comes now. It stood at `place`, and after it `next` is expected.
+fn comes(u: UI, n: int, place: int, next: int) -> int {
+  let opened = u.opened; let came = u.came; let d = at(u, DEEP); let f = open_at(u, d); let c = len(came) - 1; chain(u, d, f.last, n)
+  if let z = u.slow[f.slow] {
+    if c >= z.came && (if let x = came[c] { x.place >= 0 && x.place + x.many == place } else { false }) { try { came[c].many = came[c].many + 1 } else { } }
+    else { push(came, Came { first: n, place: place, many: 1, best: 0, before: 0 - 1 }) }
+    try { opened[d] = Open { n: f.n, spot: next, last: n, place: z.base + place + 1, mark: f.mark, slow: f.slow } } else { }
+  }
+  n
 }
-fn line_up(u: UI, n: int, rank: int) {
-  let slow = u.slow; let s = at(u, SLOW); push(slow, n); push(slow, rank)
-  try { slow[s + 5] = slow[s + 5] + 1 } else { }
+
+# When too many had to be looked at one by one, a table says where each one is that's left: for each two numbers, which one
+# it is and its place. Below 0: it has come.
+fn make_table(u: UI, s: int) {
+  let slow = u.slow; let left = u.left; let table = u.table; let node = u.node; var many = 0; var room = 8
+  if let z = slow[s] {
+    for i in z.left..len(left) { if let l = left[i] { var n = l.first; while n != 0 { many += 1; n = next_of(u, n) } } }
+    while room < 2 * many { room = 2 * room }
+    let t = len(table); for i in 0..2 * room { push(table, 0) }
+    for i in z.left..len(left) { if let l = left[i] {
+      var n = l.first; var place = l.place
+      while n != 0 { if let x = node[n] {
+        var p = hash(x.called) & (room - 1); while (table[t + 2 * p] or 0) != 0 { p = (p + 1) & (room - 1) }
+        let e = t + 2 * p; try { table[e] = n; table[e + 1] = place } else { }
+        place += 1; n = x.next
+      } else { n = 0 } }
+    } }
+    while len(left) > z.left { try { let gone = pop(left) } else { } }
+    try { slow[s].table = t; slow[s].mask = room - 1 } else { }
+  }
 }
-fn forget_slow(u: UI) { let slow = u.slow; let s = at(u, SLOW); while len(slow) > s { let gone = pop(slow) or 0 }; to(u, SLOW, 0) }
+fn hash(k: int) -> int { let h = wrap_mul(k, 0x9e3779b1); (h ^ (h >> 15)) & 0x7fffffff }
+# Where in the table it is; 0: it isn't there.
+fn seek(u: UI, z: Slow, name: str, k: int, what: int) -> int {
+  let table = u.table; var p = hash(k) & z.mask
+  for i in 0..z.mask + 1 {
+    let e = z.table + 2 * p; let n = table[e] or 0
+    if n == 0 { return 0 }
+    if n > 0 { if let x = u.node[n] { if x.called == k && x.bits & what != 0 && (what == IS_TEXT || (u.words[n] or "") == name) { return e } } }
+    p = (p + 1) & z.mask
+  }
+  0
+}
+fn forget_slow(u: UI) {
+  let opened = u.opened; let d = at(u, DEEP)
+  if let z = u.slow[open_at(u, d).slow] {
+    while len(u.came) > z.came { try { let gone = pop(u.came) } else { } }
+    while len(u.left) > z.left { try { let gone = pop(u.left) } else { } }
+    if z.table != 0 { while len(u.table) > z.table { let gone = pop(u.table) or 0 } }
+    try { let gone = pop(u.slow) } else { }
+  }
+  try { opened[d].slow = 0 } else { }
+}
 
 # Puts the children in the order in which they've come. As many as possible stay where they are.
 fn order(u: UI) {
-  let slow = u.slow; let s = at(u, SLOW); let cur = at(u, CUR); let many = slow[s + 2] or 0; let base = slow[s + 3] or 0; let room = (slow[s] or 0) + 1; let come = slow[s + 5] or 0; let list = s + 6 + 2 * room
-  reach(u)
-  var kept = 0; for i in 0..come { if (slow[list + 2 * i + 1] or 0) >= 0 { kept += 1 } }
-  # which of the old ones stay: the longest row of them that's still in order. `ends`: the lowest one that a row of so many ends with; `before`: the one before it in that row
-  let ends = len(slow); for i in 0..kept + 1 { push(slow, 0 - 1) }
-  let before = len(slow); for i in 0..come { push(slow, 0 - 1) }
-  var long = 0
-  for i in 0..come {
-    let r = slow[list + 2 * i + 1] or 0
-    if r >= 0 {
-      var low = 0; var high = long
-      while low < high { let mid = (low + high) / 2; if (slow[list + 2 * (slow[ends + mid] or 0) + 1] or 0) < r { low = mid + 1 } else { high = mid } }
-      try { slow[before + i] = if low > 0 { slow[ends + low - 1] } else { 0 - 1 }; slow[ends + low] = i } else { }
-      if low == long { long += 1 }
+  pause(u); let d = at(u, DEEP); let f = open_at(u, d); let cur = f.n; let came = u.came; let left = u.left; let table = u.table
+  chain(u, d, f.last, 0); reach(u); to(u, HERE, 0)
+  if let z = u.slow[f.slow] {
+    let many = len(came); var old = 0; choose(u, z.came)
+    # the page has to know those that move, and those before which something goes, while everything is where it was
+    for i in z.came..many { if let c = came[i] { if c.place >= 0 {
+      old += c.many; if c.best >= 0 { var n = c.first; for j in 0..c.many { known(u, n, cur, z.base + c.place + j); n = next_of(u, n) } } else if i > z.came && best_at(u, i - 1) >= 0 { known(u, c.first, cur, z.base + c.place) }
+    } } }
+    # those that haven't come are gone, from the last to the first, so that the places of the others stay right
+    if old == 0 && z.base == 0 { to(u, DROPPED, 1); tell(u, CLEAR); tell(u, cur) } else if z.table != 0 { drop_left(u, cur, z) } else {
+      var i = len(left) - 1; while i >= z.left { if let l = left[i] { var n = l.first; var k = 0; while n != 0 { k += 1; n = next_of(u, n) }; gone(u, cur, z.base + l.place, k) }; i -= 1 }
     }
-  }
-  # from here on, a rank of -2 or less means: it stays (and it was number -2 - rank)
-  var i = if long > 0 { slow[ends + long - 1] or 0 } else { 0 - 1 }
-  while i >= 0 { let p = list + 2 * i + 1; let r = slow[p] or 0; let b = slow[before + i] or 0; try { slow[p] = 0 - 2 - r } else { }; i = b }
-  # where they have to go is told before anything moves
-  for i in 0..come {
-    let r = slow[list + 2 * i + 1] or 0; let n = slow[list + 2 * i] or 0
-    if r >= 0 { known(u, n, cur, base + r) } else if r < 0 - 1 && i > 0 && (slow[list + 2 * i - 1] or 0) >= 0 - 1 { known(u, n, cur, base - 2 - r) }
-  }
-  # those that haven't come are gone, from the last to the first, so that the places of the others stay right
-  if kept == 0 { if base == 0 { tell(u, CLEAR); tell(u, cur) } else { tell(u, DROP); tell(u, cur); tell(u, base); tell(u, many) } }
-  let olds = len(slow); for i in 0..many + 1 { push(slow, 0) }
-  for p in 0..room { let n = slow[s + 6 + 2 * p] or 0; let r = slow[s + 7 + 2 * p] or 0; if n > 0 { try { slow[olds + 1 + r] = n } else { } } }
-  var run = 0; var r = many
-  while r >= 0 {
-    let n = if r > 0 { slow[olds + r] or 0 } else { 0 }
-    if n != 0 { run += 1; throw_away(u, n) } else if run > 0 { if kept > 0 { tell(u, DROP); tell(u, cur); tell(u, base + r); tell(u, run) }; run = 0 }
-    r -= 1
-  }
-  # the new chain
-  var last = slow[s + 4] or 0
-  for i in 0..come { let n = slow[list + 2 * i] or 0; if last != 0 { change_node(u, last, NEXT, n) } else { change_node(u, cur, DOWN, n) }; last = n }
-  if last != 0 { change_node(u, last, NEXT, 0) } else { change_node(u, cur, DOWN, 0) }
-  # and whatever doesn't stay goes where it belongs: new ones, and old ones that move
-  i = 0
-  while i < come {
-    if (slow[list + 2 * i + 1] or 0) < 0 - 1 { i += 1 } else {
-      var j = i; while j < come && (slow[list + 2 * j + 1] or 0) >= 0 - 1 { j += 1 }
-      tell(u, INTO); tell(u, cur); tell(u, if j < come { slow[list + 2 * j] or 0 } else { 0 })
-      while i < j {
-        if (slow[list + 2 * i + 1] or 0) >= 0 { tell(u, MOVE); tell(u, slow[list + 2 * i] or 0); i += 1 } else {
-          let from = slow[list + 2 * i] or 0; while i < j && (slow[list + 2 * i + 1] or 0) == 0 - 1 { i += 1 }
-          show(u, from, if i < come { slow[list + 2 * i] or 0 } else { 0 })
-        }
+    # and whatever doesn't stay goes where it belongs
+    var i = z.came
+    while i < many {
+      if best_at(u, i) < 0 { i += 1 } else {
+        var next = i; while next < many && best_at(u, next) >= 0 { next += 1 }
+        tell(u, INTO); tell(u, cur); tell(u, if let c = came[next] { c.first } else { 0 })
+        while i < next { if let c = came[i] { if c.place < 0 { tell(u, TAKE); tell(u, c.many) } else { var n = c.first; for j in 0..c.many { tell(u, MOVE); tell(u, n); n = next_of(u, n) } } }; i += 1 }
       }
     }
   }
 }
+fn gone(u: UI, cur: int, place: int, many: int) { to(u, DROPPED, 1); tell(u, DROP); tell(u, cur); tell(u, place); tell(u, many) }
+# The same for those that are left in the table.
+fn drop_left(u: UI, cur: int, z: Slow) {
+  let table = u.table; let start = len(table); var many = 0
+  for p in 0..z.mask + 1 { if (table[z.table + 2 * p] or 0) != 0 { many = max(many, (table[z.table + 2 * p + 1] or 0) + 1) } }
+  for i in 0..many { push(table, 0) }
+  for p in 0..z.mask + 1 { if (table[z.table + 2 * p] or 0) > 0 { let place = table[z.table + 2 * p + 1] or 0; try { table[start + place] = 1 } else { } } }
+  var run = 0; var i = many
+  while i >= 0 { if i > 0 && (table[start + i - 1] or 0) == 1 { run += 1 } else if run > 0 { gone(u, cur, z.base + i, run); run = 0 }; i -= 1 }
+}
 
-# ---- when an element is closed ----
-
-fn settle(u: UI) {
-  if at(u, WHAT) != 0 { if at(u, SLOW) != 0 { forget_slow(u) }; return }
-  if at(u, MARK) != 0 { unmark(u) }
-  if at(u, SLOW) != 0 { order(u); forget_slow(u); return }
-  if at(u, SPOT) != 0 { var many = 0; var n = at(u, SPOT); while n != 0 { many += 1; n = of(u, n, NEXT) }; drop(u, at(u, SPOT), 0, many) }
-  if at(u, NEW) != 0 { let many = show_new(u, at(u, NEW)) }
-}
-# Puts the new ones among the children of the open element on the page: `first` and maybe some after it. Gives how many.
-fn show_new(u: UI, first: int) -> int {
-  let cur = at(u, CUR); var many = 0; reach(u)
-  # where they go is told first, as long as the places are still right
-  var place = 0; var n = of(u, cur, DOWN); while n != first { place += 1; n = of(u, n, NEXT) }
-  var was_new = false
-  while n != 0 { if is_new(u, n) { was_new = true } else { if was_new { known(u, n, cur, place) }; was_new = false; place += 1 }; n = of(u, n, NEXT) }
-  n = first
-  while n != 0 {
-    if is_new(u, n) { let from = n; while n != 0 && is_new(u, n) { n = of(u, n, NEXT); many += 1 }; tell(u, INTO); tell(u, cur); tell(u, n); show(u, from, n) } else { n = of(u, n, NEXT) }
-  }
-  many
-}
-# Makes new nodes, from `first` to the one before `until`. One that looks like the one before it is made by copying.
-fn show(u: UI, first: int, until: int) {
-  var n = first; var model = 0
-  while n != until {
-    if model != 0 && alike(u, model, n) {
-      tell(u, LIKE); let p = len(u.todo); tell(u, 0); let changes = copied(u, model, n, 0, 0); let todo = u.todo; try { todo[p] = changes / 0x1000000 } else { }
-    } else { show_one(u, n); model = n }
-    n = of(u, n, NEXT)
-  }
-}
-fn show_one(u: UI, n: int) {
-  if of(u, n, BITS) & IS_TEXT != 0 { tell(u, TEXT); push(u.say, u.words[n] or ""); return }
-  tell(u, OPEN); push(u.say, u.words[n] or "")
-  var m = of(u, n, MARKS); while m != 0 { tell(u, WITH); push(u.say, u.mark_text[2 * m] or ""); push(u.say, u.mark_text[2 * m + 1] or ""); m = u.mark[2 * m] or 0 }
-  let c = of(u, n, DOWN); if c != 0 { show(u, c, 0) }
-  tell(u, CLOSE)
-}
-# Do two of them differ only in what texts say, and in the values of attributes?
-fn alike(u: UI, a: int, b: int) -> bool {
-  let is_text = of(u, a, BITS) & IS_TEXT
-  if is_text != of(u, b, BITS) & IS_TEXT { return false }
-  if is_text != 0 { return true }
-  if (u.words[a] or "") != (u.words[b] or "") { return false }
-  var m = of(u, a, MARKS); var o = of(u, b, MARKS)
-  while m != 0 && o != 0 { if (u.mark_text[2 * m] or "") != (u.mark_text[2 * o] or "") { return false }; m = u.mark[2 * m] or 0; o = u.mark[2 * o] or 0 }
-  if m != o { return false }
-  var x = of(u, a, DOWN); var y = of(u, b, DOWN)
-  while x != 0 && y != 0 { if !alike(u, x, y) { return false }; x = of(u, x, NEXT); y = of(u, y, NEXT) }
-  x == y
-}
-# Tells where b differs from a, which it's a copy of. seen: how many nodes came before. Gives how many there are with
-# these, and, times 0x1000000, how many changes.
-fn copied(u: UI, a: int, b: int, seen: int, changes: int) -> int {
-  var many = changes
-  if of(u, a, BITS) & IS_TEXT != 0 {
-    let s = u.words[b] or ""; if (u.words[a] or "") != s { tell(u, seen); tell(u, 0); push(u.say, s); many += 1 }
-    return many * 0x1000000 + seen + 1
-  }
-  var m = of(u, a, MARKS); var o = of(u, b, MARKS)
-  while m != 0 {
-    let s = u.mark_text[2 * o + 1] or ""; if (u.mark_text[2 * m + 1] or "") != s { tell(u, seen); tell(u, 1); push(u.say, u.mark_text[2 * o] or ""); push(u.say, s); many += 1 }
-    m = u.mark[2 * m] or 0; o = u.mark[2 * o] or 0
-  }
-  var next = seen + 1; var x = of(u, a, DOWN); var y = of(u, b, DOWN)
-  while x != 0 { let r = copied(u, x, y, next, many); many = r / 0x1000000; next = r % 0x1000000; x = of(u, x, NEXT); y = of(u, y, NEXT) }
-  many * 0x1000000 + next
+# Which of those that came stay where they are: the ones that are still in their order, and the most of them that can.
+# In `table`, from `stairs` on, are the best ones to end with: each stands further on than the one before it, and more can stay with it.
+fn choose(u: UI, from: int) {
+  let came = u.came; let table = u.table; let stairs = len(table)
+  for i in from..len(came) { if let c = came[i] { if c.place >= 0 {
+    var low = stairs; var high = len(table)
+    while low < high { let mid = (low + high) >> 1; if place_at(u, table[mid] or 0) < c.place { low = mid + 1 } else { high = mid } }
+    let before = if low > stairs { table[low - 1] or 0 } else { 0 - 1 }; let best = c.many + (if before >= 0 { best_at(u, before) } else { 0 })
+    try { came[i] = Came { first: c.first, place: c.place, many: c.many, best: best, before: before } } else { }
+    # it takes the place of those that stand further on without being better
+    var next = low; while next < len(table) && best_at(u, table[next] or 0) <= best { next += 1 }
+    if next == low { push(table, 0); var j = len(table) - 1; while j > low { try { table[j] = table[j - 1] } else { }; j -= 1 } }
+    else if next > low + 1 { var j = low + 1; while next < len(table) { try { table[j] = table[next] } else { }; j += 1; next += 1 }; while len(table) > j { let x = pop(table) or 0 } }
+    try { table[low] = i } else { }
+  } } }
+  var i = if len(table) > stairs { table[len(table) - 1] or 0 } else { 0 - 1 }
+  while i >= 0 { let before = if let c = came[i] { c.before } else { 0 - 1 }; try { came[i].best = 0 - 1 } else { }; i = before }
+  while len(table) > stairs { let x = pop(table) or 0 }
 }
 
 # ---- attributes ----
 
 # An attribute of the open element: react.set(ui, "href", "https://...")
 fn set(u: UI, name: str, value: str) {
-  if at(u, WHAT) != 0 { return }
-  let m = at(u, MARK); let texts = u.mark_text
-  if m != 0 && (texts[2 * m] or "") == name {
-    if (texts[2 * m + 1] or "") != value { try { texts[2 * m + 1] = value } else { }; reset(u, name, value) }
-    to(u, MARK, u.mark[2 * m] or 0)
-  } else { set_slowly(u, name, value) }
-}
-fn reset(u: UI, name: str, value: str) { if !is_new(u, at(u, CUR)) { reach(u); tell_to(u, SET, at(u, CUR), name); push(u.say, value) } }
-fn set_slowly(u: UI, name: str, value: str) {
-  let mark = u.mark; let texts = u.mark_text; let cur = at(u, CUR); let turn = at(u, TURN); let ahead = at(u, MARK)
-  var m = of(u, cur, MARKS); var last = 0; var before = 0
-  while m != 0 && (texts[2 * m] or "") != name { if m == ahead { before = last }; last = m; m = mark[2 * m] or 0 }
-  if m != 0 {
-    try { mark[2 * m + 1] = turn } else { }
-    if (texts[2 * m + 1] or "") != value { try { texts[2 * m + 1] = value } else { }; reset(u, name, value) }
+  let opened = u.opened; let mark = u.mark; let d = u.now[DEEP] or 0; if (u.now[WHAT] or 0) != 0 { return }
+  if let f = opened[d] { if let m = mark[f.mark] { if m.kind == SET && m.name == name {
+    try { opened[d].mark = m.next } else { }
+    if m.value != value { try { mark[f.mark].value = value } else { }; reset(u, name, value) }
     return
+  } } }
+  let m = mark_of(u, SET, name)
+  if m == 0 { let n = new_mark(u, SET, name, value, 0); reset(u, name, value) } else if let x = mark[m] {
+    if x.value != value { try { mark[m].value = value } else { }; reset(u, name, value) }
   }
-  if ahead == 0 { before = last }
-  var n = at(u, FREE_MARK)
-  if n != 0 { to(u, FREE_MARK, mark[2 * n] or 0) } else { n = len(mark) / 2; push(mark, 0); push(mark, 0); push(texts, ""); push(texts, "") }
-  try { mark[2 * n] = ahead; mark[2 * n + 1] = turn; texts[2 * n] = name; texts[2 * n + 1] = value } else { }
-  if before != 0 { try { mark[2 * before] = n } else { } } else { change_node(u, cur, MARKS, n) }
-  reset(u, name, value)
 }
-# Takes off what nobody has set this time.
-fn unmark(u: UI) {
-  let mark = u.mark; let cur = at(u, CUR); let turn = at(u, TURN); var m = of(u, cur, MARKS); var last = 0; var ahead = false
+fn reset(u: UI, name: str, value: str) { let n = this(u); tell(u, ATTR); tell(u, n); say(u, name); say(u, value) }
+
+# Which mark of the open element that is; 0: there's none like it. One that comes earlier than expected moves to where it is now.
+fn mark_of(u: UI, kind: int, name: str) -> int {
+  let opened = u.opened; let node = u.node; let mark = u.mark; let d = at(u, DEEP); let f = open_at(u, d)
+  if let x = mark[f.mark] { if abs_of(x.kind) == kind && x.name == name { try { opened[d].mark = x.next } else { }; return f.mark } }
+  var m = marks_of(u, f.n); var last = 0; var before = 0; var late = false
   while m != 0 {
-    let after = mark[2 * m] or 0; if m == at(u, MARK) { ahead = true }
-    if ahead && (mark[2 * m + 1] or 0) != turn {
-      if last != 0 { try { mark[2 * last] = after } else { } } else { change_node(u, cur, MARKS, after) }
-      reach(u); tell_to(u, UNSET, cur, u.mark_text[2 * m] or ""); free_mark(u, m)
-    } else { last = m }
-    m = after
+    if m == f.mark { before = last; late = true }
+    if let x = mark[m] {
+      if abs_of(x.kind) == kind && x.name == name {
+        if late {
+          try { mark[last].next = x.next } else { }
+          try { mark[m].next = f.mark } else { }
+          if before != 0 { try { mark[before].next = m } else { } } else { try { node[f.n].marks = m } else { } }
+        }
+        return m
+      }
+      last = m; m = x.next
+    } else { m = 0 }
   }
+  0
 }
-fn free_mark(u: UI, m: int) {
-  let mark = u.mark; let texts = u.mark_text; let free = at(u, FREE_MARK)
-  try { mark[2 * m] = free; texts[2 * m] = ""; texts[2 * m + 1] = "" } else { }
-  to(u, FREE_MARK, m)
+fn abs_of(k: int) -> int { if k < 0 { 0 - k } else { k } }
+# A new one, before the one that's expected.
+fn new_mark(u: UI, kind: int, name: str, value: str, number: int) -> int {
+  let node = u.node; let mark = u.mark; let f = open_at(u, at(u, DEEP)); var m = marks_of(u, f.n); var last = 0; let n = len(mark)
+  while m != 0 && m != f.mark { last = m; if let x = mark[m] { m = x.next } else { m = 0 } }
+  push(mark, Mark { next: f.mark, kind: kind, on: f.n, name: name, value: value, number: number })
+  if last != 0 { try { mark[last].next = n } else { } } else { try { node[f.n].marks = n } else { } }
+  n
+}
+# Takes off what nobody has set this time: the attributes from the expected mark on, up to `until` (0: all the others). And if
+# nobody has asked whether anything changed, nobody knows from now on what was shown last.
+fn unmark(u: UI, until: int) {
+  let node = u.node; let mark = u.mark; let f = open_at(u, at(u, DEEP)); var m = marks_of(u, f.n); var last = 0
+  while m != 0 && m != f.mark { last = m; if let x = mark[m] { m = x.next } else { m = 0 } }
+  while m != 0 && m != until { if let x = mark[m] {
+    if x.kind == SET {
+      if last != 0 { try { mark[last].next = x.next } else { } } else { try { node[f.n].marks = x.next } else { } }
+      let n = this(u); tell(u, UNATTR); tell(u, n); say(u, x.name)
+    } else { if x.kind == SHOWS { try { mark[m].kind = 0 - SHOWS } else { } }; last = m }
+    m = x.next
+  } else { m = 0 } }
 }
 
 # An attribute without a value, such as "disabled": it's there, or it isn't.
@@ -499,16 +659,20 @@ fn style(u: UI, css: str) { set(u, "style", css) }
 
 # ---- what happened ----
 
+fn bit_of(kind: int) -> int { 4 << kind }
 # Has this just happened to the open element, or to something in it? The kinds are those of `EVENTS` in host.js.
 fn asks(u: UI, kind: int) -> bool {
-  let bit = 2 << kind; let cur = at(u, CUR)
-  if at(u, WHAT) == 0 {
-    let bits = of(u, cur, BITS); if bits & bit == 0 { change_node(u, cur, BITS, bits | bit) }
-    listen(u, kind); return false
+  let now = u.now; let d = now[DEEP] or 0; let what = now[WHAT] or 0
+  if let f = u.opened[d] {
+    if what == 0 { if let x = u.node[f.n] { if x.bits & (4 << kind) == 0 { listen(u, f.n, kind) } }; return false }
+    if what == kind && f.n != 0 && d <= (now[HITS] or 0) && (u.hits[d] or 0) == f.n { try { now[HEARD] = 1 } else { }; return true }
   }
-  at(u, WHAT) == kind && at(u, LOST) == 0 && at(u, DEEP) <= at(u, HITS) && (u.hits[at(u, DEEP)] or 0) == cur
+  false
 }
-fn listen(u: UI, kind: int) { let bit = 2 << kind; if at(u, ASKED) & bit == 0 { to(u, ASKED, at(u, ASKED) | bit); tell(u, LISTEN); tell(u, kind) } }
+fn listen(u: UI, n: int, kind: int) {
+  let bit = bit_of(kind); let bits = bits_of(u, n); if bits & bit == 0 { let_bits(u, n, bits | bit) }
+  if at(u, ASKED) & bit == 0 { to(u, ASKED, at(u, ASKED) | bit); tell(u, LISTEN); tell(u, kind) }
+}
 
 fn clicked(u: UI) -> bool { asks(u, CLICK) }
 fn double_clicked(u: UI) -> bool { asks(u, 2) }
@@ -530,9 +694,11 @@ fn input(u: UI, now: str, hint: str) -> str {
 fn typed(u: UI, now: str) -> str { if asks(u, INPUT) { u.typed[0] or now } else { now } }
 # Whether Enter was just pressed in the field before this.
 fn entered(u: UI) -> bool {
-  let n = at(u, LAST); let bit = 2 << KEYDOWN
-  if at(u, WHAT) == 0 { let bits = of(u, n, BITS); if bits & bit == 0 { change_node(u, n, BITS, bits | bit) }; listen(u, KEYDOWN); return false }
-  at(u, WHAT) == KEYDOWN && at(u, LOST) == 0 && at(u, DEEP) < at(u, HITS) && (u.hits[at(u, DEEP) + 1] or 0) == n && (u.typed[0] or "") == "Enter"
+  let d = at(u, DEEP); let n = open_at(u, d).last
+  if at(u, WHAT) == 0 { listen(u, n, KEYDOWN); return false }
+  let yes = at(u, WHAT) == KEYDOWN && n != 0 && d < at(u, HITS) && (u.hits[d + 1] or 0) == n && (u.typed[0] or "") == "Enter"
+  if yes { to(u, HEARD, 1) }
+  yes
 }
 fn check(u: UI, label: str, now: bool) -> bool {
   open(u, "label"); open(u, "input[type=checkbox]"); set(u, "checked", if now { "1" } else { "" })
@@ -542,30 +708,80 @@ fn check(u: UI, label: str, now: bool) -> bool {
 
 # ---- what an element keeps ----
 
-# A whole number that the open element keeps for as long as it's on the page. Gives where it is, for `get` and `let_be`:
+# A whole number that the open element keeps for as long as it's on the page. Gives where it is, for `get` and `let_be`
+# (not for longer than this turn):
 #
 #   let open = react.state(ui, "open", 0)
 #   if react.button(ui, "More") { react.let_be(ui, open, 1) }
 #   if react.get(ui, open) == 1 { ... }
 fn state(u: UI, name: str, start: int) -> int {
-  let own = u.own; let texts = u.own_text; let cur = at(u, CUR)
-  if at(u, LOST) == 0 {
-    var o = of(u, cur, OWNS); while o != 0 { if (texts[2 * o] or "") == name { return o }; o = own[2 * o] or 0 }
-    if at(u, WHAT) == 0 {
-      var n = at(u, FREE_OWN)
-      if n != 0 { to(u, FREE_OWN, own[2 * n] or 0) } else { n = len(own) / 2; push(own, 0); push(own, 0); push(texts, ""); push(texts, "") }
-      let first = of(u, cur, OWNS); try { own[2 * n] = first; own[2 * n + 1] = start; texts[2 * n] = name; texts[2 * n + 1] = "" } else { }
-      change_node(u, cur, OWNS, n); return n
-    }
-  }
-  try { own[1] = start } else { }
+  let mark = u.mark; let m = if open_at(u, at(u, DEEP)).n != 0 { mark_of(u, KEEPS, name) } else { 0 }
+  if m != 0 { if let x = mark[m] { if x.kind < 0 { try { mark[m].kind = KEEPS } else { }; try { mark[m].number = start } else { } } }; return m }
+  if at(u, WHAT) == 0 { to(u, STATES, 1); return new_mark(u, KEEPS, name, "", start) }
+  try { mark[0].number = start } else { }
   0
 }
-fn get(u: UI, s: int) -> int { u.own[2 * s + 1] or 0 }
-fn let_be(u: UI, s: int, v: int) { let own = u.own; if get(u, s) != v { try { own[2 * s + 1] = v } else { }; if at(u, WHAT) == 0 { to(u, AGAIN, 1) } } }
+fn get(u: UI, s: int) -> int { if let m = u.mark[s] { m.number } else { 0 } }
+fn let_be(u: UI, s: int, v: int) {
+  let mark = u.mark
+  if let m = mark[s] { if m.number != v {
+    try { mark[s].number = v } else { }
+    if at(u, WHAT) == 0 { to(u, AGAIN, 1) } else { to(u, HEARD, 1) }
+    var n = m.on; while n != 0 { forget_shown(u, n); n = u.up[n] or 0 }      # whatever is around it has something new to show
+  } }
+}
+
+# One row of a long list: like `key` and `open`, but it also says whether there's anything new to show in it. What's in it
+# depends only on these two: a text and a number. If they're as they were, the row stays as it is, and is closed already.
+#
+#   for r in a.list {
+#     if react.row(ui, "li", r.id, r.name, r.price) { react.put(ui, "b", r.name); react.text(ui, str(r.price)); react.close(ui) }
+#   }
+#
+# It also says yes if something in the row was clicked, so that somebody can answer.
+fn row(u: UI, name: str, k: int, words: str, number: int) -> bool requires k != 0 && len(name) > 0 {
+  let now = u.now; let opened = u.opened; let d = now[DEEP] or 0
+  if let f = opened[d] { if let x = u.node[f.spot] {
+    if (now[WHAT] or 0) != 0 {
+      if !is_it(u, hit_in(u, d, f.n), name, k) { if x.called == k { try { opened[d].spot = x.next } else { } }; return false }
+    } else if let m = u.mark[x.marks] {
+      if x.called == k && m.number == number && m.kind == SHOWS && m.value == words && (u.words[f.spot] or "") == name {
+        try { opened[d] = Open { n: f.n, spot: x.next, last: f.spot, place: f.place + 1, mark: f.mark, slow: f.slow } } else { }
+        return false
+      }
+    }
+  } }
+  key(u, k); open(u, name); if changed(u, words, number) { return true }
+  close(u); false
+}
+# The same for any other element that's open: is there anything new to show in what's in it, from here to its end?
+#
+#   react.open(ui, "aside"); if react.changed(ui, a.name, a.count) { ... }; react.close(ui)
+fn changed(u: UI, words: str, number: int) -> bool requires open_at(u, at(u, DEEP)).last == 0 {
+  let opened = u.opened; let mark = u.mark; let now = u.now; let d = now[DEEP] or 0; let what = now[WHAT] or 0
+  if let f = opened[d] {
+    if f.n == 0 || f.slow != 0 { return true }
+    if what != 0 {
+      if d <= (now[HITS] or 0) && (u.hits[d] or 0) == f.n { return true }
+      try { opened[d].spot = 0 } else { }
+      return false
+    }
+    var m = f.mark; while m != 0 && !shows(u, m) { if let x = mark[m] { m = x.next } else { m = 0 } }
+    if m == 0 { let n = new_mark(u, SHOWS, "", words, number); return true }
+    if m != f.mark { unmark(u, m) }
+    if let x = mark[m] {
+      if x.kind == SHOWS && x.number == number && x.value == words { try { opened[d] = Open { n: f.n, spot: 0, last: f.last, place: SHUT, mark: 0, slow: 0 } } else { }; return false }
+      try { mark[m] = Mark { next: x.next, kind: SHOWS, on: x.on, name: "", value: words, number: number } } else { }
+      try { opened[d].mark = x.next } else { }
+    }
+  }
+  true
+}
+fn shows(u: UI, m: int) -> bool { if let x = u.mark[m] { x.kind == SHOWS || x.kind == 0 - SHOWS } else { false } }
+fn forget_shown(u: UI, n: int) { let mark = u.mark; var m = marks_of(u, n); while m != 0 { if let x = mark[m] { if x.kind == SHOWS { try { mark[m].kind = 0 - SHOWS } else { } }; m = x.next } else { m = 0 } } }
 
 # Is the open element new on the page?
-fn fresh(u: UI) -> bool { at(u, WHAT) == 0 && is_new(u, at(u, CUR)) }
+fn fresh(u: UI) -> bool { at(u, MADE) != 0 && at(u, WHAT) == 0 }
 
 # ---- a turn ----
 
@@ -574,40 +790,71 @@ fn begin(u: UI, what: int) {
   let now = u.now; let todo = u.todo; let say = u.say
   while len(todo) > 0 { let gone = pop(todo) or 0 }
   while len(say) > 0 { let gone = pop(say) or "" }
-  try { now[CUR] = 0; now[SPOT] = 0; now[LAST] = 0; now[PLACE] = 0; now[MARK] = 0; now[NEW] = 0; now[SLOW] = 0; now[DEEP] = 0; now[KEY] = 0; now[WHAT] = what; now[LOST] = 0; now[AGAIN] = 0; now[STOPS] = 0; now[MOVING] = 0 } else { }
-  if what == 0 { to(u, TURN, at(u, TURN) + 1) }
-  enter(now, u.back, 1, 0, 0, 0, of(u, 1, DOWN), of(u, 1, MARKS))
+  for i in [KEY, QUIET, MADE, COPY, MODEL, HERE, HEARD, AGAIN, STOPS, MOVING] { try { now[i] = 0 } else { } }
+  to(u, WHAT, what); to(u, DEEP, 0)
+  if what == 0 {
+    to(u, TURN, at(u, TURN) + 1); let grown = len(u.node) - at(u, TIDY)
+    if grown > at(u, TIDY) + 4096 || at(u, DROPPED) != 0 && at(u, TURN) > at(u, TIDIED) + 64 { tidy(u) }
+  }
+  enter(u, Open { n: 1, spot: down_of(u, 1), last: 0, place: 0, mark: if what == 0 { marks_of(u, 1) } else { 0 }, slow: 0 })
 }
 # (Whatever `view` opened has to be closed again.)
-fn finish(u: UI) requires at(u, DEEP) == 1 && at(u, LOST) == 0 {
-  if at(u, SPOT) != 0 || at(u, MARK) != 0 || at(u, NEW) != 0 || at(u, SLOW) != 0 { settle(u) }
-  leave(u.now, u.back)
-  if at(u, WHAT) == 0 { take_apart(u, 4096) }
-}
+fn finish(u: UI) requires (u.now[DEEP] or 0) == 1 { settle(u); to(u, DEEP, 0) }
+
 # Something has happened. path: which child of the page it happened to, which child of that, and so on. typed: what
 # was typed, or which key it was. Gives whether anybody has asked for it: then `view` runs, to answer it.
 fn event(u: UI, kind: int, path: [int], typed: str, numbers: [float]) -> bool {
-  let hits = u.hits; let texts = u.mark_text; let words = u.typed; var n = 1; var deep = 1; let bit = 2 << kind; var wanted = of(u, 1, BITS) & bit != 0
+  let hits = u.hits; let mark = u.mark; let words = u.typed; var n = 1; var deep = 1; let bit = bit_of(kind); var wanted = bits_of(u, 1) & bit != 0
   for i in 0..len(path) {
-    var c = of(u, n, DOWN); let k = path[i] or 0; for j in 0..k { if c != 0 { c = of(u, c, NEXT) } }
+    var c = down_of(u, n); let k = path[i] or 0; for j in 0..k { if c != 0 { c = next_of(u, c) } }
     if c == 0 { break }
     n = c; deep += 1; if deep < len(hits) { try { hits[deep] = n } else { } } else { push(hits, n) }
-    if of(u, n, BITS) & bit != 0 { wanted = true }
+    if bits_of(u, n) & bit != 0 { wanted = true }
   }
   to(u, HITS, deep); try { words[0] = typed } else { }
-  let moved = u.moved; for i in 0..min(len(numbers), len(moved)) { try { moved[i] = numbers[i] } else { } }
-  if kind == INPUT {      # the field shows this already
-    var m = of(u, n, MARKS); while m != 0 { let name = texts[2 * m] or ""; if name == "value" || name == "checked" { try { texts[2 * m + 1] = typed } else { } }; m = u.mark[2 * m] or 0 }
+  let moved = u.moved; for i in 0..min(len(numbers), len(moved)) { let x = numbers[i] or 0.0; try { moved[i] = x } else { } }
+  if kind == INPUT {      # the field shows this already, and whether that's right has to be looked at, whatever it's in
+    for i in 1..deep + 1 { forget_shown(u, hits[i] or 0) }
+    var m = marks_of(u, n); while m != 0 { if let x = mark[m] { if x.kind == SET && (x.name == "value" || x.name == "checked") { try { mark[m].value = typed } else { } }; m = x.next } else { m = 0 } }
   }
   if wanted { begin(u, kind) }
   wanted
 }
 # What the page wants to know after a turn. 1: another one is wanted now, or, after an event, that one is due; 2: with the
 # next picture, or, after an event, that the browser shouldn't do what it would do by itself
-fn after(u: UI) -> int { if at(u, WHAT) == 0 { at(u, AGAIN) + 2 * at(u, MOVING) } else { 1 + 2 * at(u, STOPS) } }
+fn after(u: UI) -> int { if at(u, WHAT) == 0 { at(u, AGAIN) + 2 * at(u, MOVING) } else { at(u, HEARD) + 2 * at(u, STOPS) } }
 fn tick(u: UI, dt: float) { let moved = u.moved; try { moved[7] = dt } else { } }
 
 # Seconds since the last picture, at most 0.1, and another turn with the next one: for whatever moves.
 fn frame(u: UI) -> float { to(u, MOVING, 1); u.moved[7] or 0.0 }
 # The browser isn't to do what it would do by itself after what's being answered.
 fn stop(u: UI) { to(u, STOPS, 1) }
+
+# What has left the page is still in the lists. Now and then, what's on it is written to their beginning again, in the
+# order of the page, and the rest goes. That gives everything another number.
+fn tidy(u: UI) {
+  let node = u.node; let up = u.up; let words = u.words; let mark = u.mark; let nodes = len(node); let marks = len(mark)
+  let first = carry(u, 1, 0, nodes, marks); let many = len(node) - nodes; let most = len(mark) - marks
+  for i in 0..many { let x = node[nodes + i] or Node { called: 0, bits: 0, next: 0, down: 0, marks: 0 }; let a = up[nodes + i] or 0; let w = words[nodes + i] or ""; try { node[1 + i] = x; up[1 + i] = a; words[1 + i] = w } else { } }
+  for i in 0..most { if let x = mark[marks + i] { try { mark[1 + i] = x } else { } } }
+  while len(node) > many + 1 { try { let a = pop(node); let b = pop(up); let c = pop(words) } else { } }
+  while len(mark) > most + 1 { try { let a = pop(mark) } else { } }
+  tell(u, KEPT); to(u, TIDY, many); to(u, TIDIED, at(u, TURN)); to(u, DROPPED, 0)
+}
+# Writes n and what's in it to the end of the lists. Gives the number that it gets.
+fn carry(u: UI, n: int, around: int, nodes: int, marks: int) -> int {
+  let node = u.node; let mark = u.mark; let me = len(node) - nodes + 1
+  if let x = node[n] {
+    if x.bits & KNOWN != 0 { tell(u, KEEP); tell(u, me); tell(u, n) }
+    var first = 0; var m = x.marks
+    while m != 0 { if let y = mark[m] { let k = len(mark) - marks + 1; if first == 0 { first = k }; push(mark, Mark { next: if y.next != 0 { k + 1 } else { 0 }, kind: y.kind, on: me, name: y.name, value: y.value, number: y.number }); m = y.next } else { m = 0 } }
+    push(node, Node { called: x.called, bits: x.bits, next: 0, down: 0, marks: first }); push(u.up, around); push(u.words, u.words[n] or "")
+    var c = x.down; var last = 0
+    while c != 0 {
+      let after = next_of(u, c); let now = carry(u, c, me, nodes, marks)
+      if last != 0 { let_next(u, last + nodes - 1, now) } else { let_down(u, me + nodes - 1, now) }
+      last = now; c = after
+    }
+  }
+  me
+}
