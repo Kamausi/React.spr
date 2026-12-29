@@ -1,0 +1,47 @@
+# The table of the usual benchmark for such libraries
+import react
+
+struct Row { id: int, label: str }
+struct App { ui: react.UI, data: [Row], chosen: int, next: int, seed: int }
+
+fn start() -> App { App { ui: react.ui(), data: [], chosen: 0, next: 1, seed: 1 } }
+
+fn view(a: inout App) {
+  let ui = a.ui; var gone = 0
+  react.open(ui, "div.container")
+  react.open(ui, "div.jumbotron"); react.put(ui, "h1", "Rows")
+  if press(ui, "button.btn#run[type=button]", "Create 1,000 rows") { a.data = []; a.chosen = 0; more(&a, 1000) }
+  if press(ui, "button.btn#runlots[type=button]", "Create 10,000 rows") { a.data = []; a.chosen = 0; more(&a, 10000) }
+  if press(ui, "button.btn#add[type=button]", "Append 1,000 rows") { more(&a, 1000) }
+  if press(ui, "button.btn#update[type=button]", "Update every 10th row") { var i = 0; for &r in a.data { if i % 10 == 0 { r.label = r.label + " !!!" }; i += 1 } }
+  if press(ui, "button.btn#clear[type=button]", "Clear") { a.data = []; a.chosen = 0 }
+  if press(ui, "button.btn#swaprows[type=button]", "Swap Rows") { swap(a.data) }
+  react.close(ui)
+  react.open(ui, "table.table"); react.open(ui, "tbody")
+  for r in a.data {
+    react.key(ui, r.id); react.open(ui, "tr"); if r.id == a.chosen { react.set(ui, "class", "danger") }
+    react.put(ui, "td.col-md-1", str(r.id))
+    react.open(ui, "td.col-md-4"); if press(ui, "a", r.label) { a.chosen = r.id }; react.close(ui)
+    react.open(ui, "td.col-md-1"); react.open(ui, "a"); if react.clicked(ui) { gone = r.id }; react.open(ui, "span.glyphicon.glyphicon-remove[aria-hidden=true]"); react.close(ui); react.close(ui); react.close(ui)
+    react.open(ui, "td.col-md-6"); react.close(ui)
+    react.close(ui)
+  }
+  react.close(ui); react.close(ui); react.close(ui)
+  if gone != 0 { a.data = without(a.data, gone) }
+}
+fn press(ui: react.UI, name: str, label: str) -> bool requires len(name) > 0 { react.open(ui, name); react.text(ui, label); let hit = react.clicked(ui); react.close(ui); hit }
+
+fn swap(data: [Row]) { if len(data) > 998 { try { let x = data[1]; data[1] = data[998]; data[998] = x } else { } } }
+fn without(data: [Row], id: int) -> [Row] { let rest: [Row] = []; for r in data { if r.id != id { push(rest, r) } }; rest }
+
+# The same rows for everybody (data.js)
+fn pick(a: inout App, n: int) -> int { a.seed = (a.seed * 48271) % 2147483647; a.seed % n or 0 }
+fn more(a: inout App, n: int) {
+  let adjectives = ["pretty", "large", "big", "small", "tall", "short", "long", "handsome", "plain", "quaint", "clean", "elegant", "easy", "angry", "crazy", "helpful", "mushy", "odd", "unsightly", "adorable", "important", "inexpensive", "cheap", "expensive", "fancy"]
+  let colours = ["red", "yellow", "blue", "green", "pink", "brown", "purple", "brown", "white", "black", "orange"]
+  let nouns = ["table", "chair", "house", "bbq", "desk", "car", "pony", "cookie", "sandwich", "burger", "pizza", "mouse", "keyboard"]
+  for i in 0..n {
+    let adjective = adjectives[pick(&a, 25)] or ""; let colour = colours[pick(&a, 11)] or ""; let noun = nouns[pick(&a, 13)] or ""
+    push(a.data, Row { id: a.next, label: adjective + " " + colour + " " + noun }); a.next += 1
+  }
+}

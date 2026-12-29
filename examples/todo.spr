@@ -1,0 +1,39 @@
+# A list of things to do
+import react
+
+struct Todo { id: int, words: str, done: bool }
+struct App { ui: react.UI, todos: [Todo], draft: str, last: int }
+
+fn start() -> App {
+  App { ui: react.ui(), todos: [Todo { id: 1, words: "Learn Sprout", done: true }, Todo { id: 2, words: "Build something", done: false }], draft: "", last: 2 }
+}
+
+fn view(a: inout App) {
+  let ui = a.ui
+  react.open(ui, "main")
+  react.put(ui, "h1", "What needs doing?")
+  a.draft = react.input(ui, a.draft, "Something new")
+  if (react.entered(ui) || react.button(ui, "Add")) && a.draft != "" {
+    a.last += 1; push(a.todos, Todo { id: a.last, words: a.draft, done: false }); a.draft = ""
+  }
+  var gone = 0; var left = 0
+  react.open(ui, "ul")
+  for &t in a.todos {
+    react.key(ui, t.id); react.open(ui, "li")
+    react.class_if(ui, "done", t.done)
+    t.done = react.check(ui, t.words, t.done)
+    if react.button(ui, "Remove") { gone = t.id }
+    react.close(ui)
+    if !t.done { left += 1 }
+  }
+  react.close(ui)
+  if gone != 0 { a.todos = without(a.todos, gone) }
+  react.put(ui, "p", if left == 1 { "One thing left" } else { str(left) + " things left" })
+  react.close(ui)
+}
+
+fn without(todos: [Todo], id: int) -> [Todo] {
+  let rest: [Todo] = []
+  for t in todos { if t.id != id { push(rest, t) } }
+  rest
+}

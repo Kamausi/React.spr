@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>/*TITLE*/</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif}
+button,input,select,textarea{font:inherit}
+#oops{position:fixed;inset:auto 16px 16px;margin:0;padding:12px 14px;border-radius:10px;background:#fff;color:#a11;box-shadow:0 2px 12px #0004}
+</style></head><body>
+<div id="page"></div><p id="oops" hidden></p>
+<script type="module">
+/*PROGRAM*/
+/*HOST*/
+const complain = (m) => { const p = document.getElementById('oops'); p.hidden = false; p.textContent = m; };
+try {
+  const { fns } = await openApp(), page = reactHost(document.getElementById('page'), fns, fns.start(), complain);
+  window.page = page; page.turn();
+} catch (e) { complain(String(e && e.message || e)); throw e; }
+</script>
+</body></html>
