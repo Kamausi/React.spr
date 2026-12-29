@@ -25,16 +25,23 @@ what you change then is on the page right after.
 
 ## Try it
 
-You need [Node](https://nodejs.org) and Sprout's compiler, in a folder next to this one:
+You need [Node](https://nodejs.org), and Sprout itself:
 
 ```
 git clone https://github.com/Kamausi/Sprout
-git clone https://github.com/Kamausi/React.spr
-cd React.spr
-node build.js examples/todo.spr todo.html
+export PATH="$PATH:$PWD/Sprout/bin"
 ```
 
-Then open `todo.html`. It needs no server and nothing from the net.
+Then a page takes four lines:
+
+```
+sprout new shop react      # a folder with a first page in it
+cd shop
+sprout dev                 # shows the page, and anew whenever you save
+sprout build               # makes app.html: one file, no server, nothing from the net
+```
+
+A larger page is in [examples/todo.spr](examples/todo.spr): in a copy of this repository, `sprout dev examples/todo.spr` shows it.
 
 ## What there is
 

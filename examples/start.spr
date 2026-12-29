@@ -1,0 +1,13 @@
+# A page with a button. `sprout dev` shows it, and anew whenever you save.
+import react
+
+# What the page remembers.
+struct App { ui: react.UI, count: int }
+
+fn start() -> App { App { ui: react.ui(), count: 0 } }
+
+# What it looks like now. This runs again whenever something has happened.
+fn view(a: inout App) {
+  react.put(a.ui, "h1", "Hello")
+  if react.button(a.ui, "Clicked " + str(a.count) + " times") { a.count += 1 }
+}

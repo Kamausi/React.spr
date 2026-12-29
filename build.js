@@ -43,7 +43,7 @@ function build(src, { name = 'app.spr', title = 'React.spr', S = compiler(), mod
   const program = w.text.replace('export default function open(', 'function openApp('), safe = (s) => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--'), plain = (s) => s.replace(/[&<"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' })[c]);
   return page.replace('/*TITLE*/', () => plain(title)).replace('/*PROGRAM*/', () => safe(program)).replace('/*HOST*/', () => safe(hostText()));
 }
-module.exports = { build, whole, compiler, hostText };
+module.exports = { build, page: build, whole, compiler, hostText };      // (`page` is what `sprout dev` and `sprout build` ask for: see sprout.json)
 
 if (require.main === module) {
   const [file, out] = process.argv.slice(2);
