@@ -1,10 +1,10 @@
 // The page's half of React.spr: does what the program says has to be done, and tells it what has happened.
 // Its text is copied into every page, so it can use nothing from outside itself.
-//   root: the element that the program describes; fns: the program's functions; app: what its `start` gave
-function reactHost(root, fns, app, complain) {
+//   root: the element that the program describes; program: its functions (`fns`), and its memory; app: what its `start` gave
+function reactHost(root, program, app, complain) {
   // (the numbers are those in react.spr)
   const EVENTS = ['', 'click', 'dblclick', 'input', 'change', 'submit', 'keydown', 'keyup', 'focusin', 'focusout', 'pointerdown', 'pointermove', 'pointerup', 'contextmenu', 'wheel'], INPUT = 3, SUBMIT = 5, KEYDOWN = 6, KEYUP = 7;
-  const doc = root.ownerDocument, win = doc.defaultView, SVG = 'http://www.w3.org/2000/svg', ui = fns.react_ui_(app);
+  const { fns } = program, doc = root.ownerDocument, win = doc.defaultView, SVG = 'http://www.w3.org/2000/svg', ui = fns.react_ui_(app);
   let el = [null, root]; const specs = new Map(), waiting = [], sheets = []; let busy = false, dead = false, asked = 0, before = 0, stats = { turns: 0, events: 0 };
 
   // "button.wide#go[type=button]" -> its tag, and what's set on it from the start
@@ -74,12 +74,23 @@ function reactHost(root, fns, app, complain) {
     if (later.length) { const all = later; later = []; for (const [x, v] of all) if (x.value !== v) x.value = v; }
   };
 
+  // Cleaning up waits until there's time for it, so that no click has to wait for that: the program's lists (when a turn has said so), and
+  // what its calls have left behind in its memory, from 4 MB on.
+  let due = false, resting = false, tidy = program.memory.used;
+  const idle = win.requestIdleCallback ? (f) => win.requestIdleCallback(f) : (f) => win.setTimeout(() => f({ timeRemaining: () => 50 }), 50);
+  const clean = () => { fns.react_clean_(app); act(); due = false; };
+  const rest = (time) => {
+    if (dead) return; if (busy || time.timeRemaining() < 5) { idle(rest); return; }
+    resting = false; if (due) clean(); if (program.memory.used - tidy > 4e6) tidy = program.collect();
+  };
+  const tired = () => { if (!resting && (due || program.memory.used - tidy > 4e6)) { resting = true; idle(rest); } };
+
   // The program has stopped with a mistake. It had said only half of what the page should be, so nothing can go on from there.
   const over = (e) => { dead = true; complain(String(e && e.message || e)); throw e; };
   // One turn: the program describes the page, and what's different is done.
   const turn = () => {
     if (busy || dead) return; busy = true;
-    try { let left = 50, more; do { stats.turns++; more = fns.react_turn_(app); act(); } while (more & 1 && --left > 0); if (more & 2 && !asked) asked = win.requestAnimationFrame(moving); }
+    try { let left = 50, more; do { stats.turns++; more = fns.react_turn_(app); act(); } while (more & 1 && --left > 0); due = (more & 4) > 0; tired(); if (more & 2 && !asked) asked = win.requestAnimationFrame(moving); }
     catch (e) { over(e); }
     finally { busy = false; }
     while (waiting.length) { const [kind, e] = waiting.shift(); happened(kind, e); }
@@ -96,5 +107,5 @@ function reactHost(root, fns, app, complain) {
     let answer; busy = true; try { answer = fns.react_event_(app, kind, path.reverse(), typed, [e.clientX || 0, e.clientY || 0, e.button || 0]); } catch (x) { over(x); } finally { busy = false; }
     if (answer & 2) e.preventDefault(); if (answer & 1) turn();
   };
-  return { turn, app, stats, el: () => el };
+  return { turn, clean, app, stats, el: () => el };
 }

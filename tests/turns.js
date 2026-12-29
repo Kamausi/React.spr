@@ -4,7 +4,7 @@
 // asked for them, also when the program describes another page while it answers. What hasn't changed must be skipped (`row`,
 // `changed`), and nothing else. As WebAssembly, and as JavaScript, where broken promises are named (JS=0 or WEB=0 leaves one out).
 // TABLE=1: children in another order are looked up in a table right away, as otherwise only in long lists.  TIDY=1: the lists are
-// cleaned up in every turn.  LONG=1: long lists.  QUICK=1: stops at the first mistake, and doesn't look for a smaller page that shows it
+// cleaned up in every turn, otherwise only now and then between two of them.  LONG=1: long lists.  QUICK=1: stops at the first mistake, and doesn't look for a smaller page that shows it
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), { compiler, whole } = require('../build.js'), { page } = require('./dom.js'), S = compiler(), read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const N = +(process.argv[2] ?? 1500), SEED = +(process.argv[3] ?? 1), reactHost = vm.runInThisContext(`${read('host.js')}\nreactHost`);
@@ -140,7 +140,7 @@ const count = (l) => { if (process.env.COUNT !== '1' || !l.length) return; const
 class Life {
   constructor([, fns, lists]) {
     this.fns = fns; this.app = fns.start(); this.errors = []; Object.assign(this, page()); this.tree = []; this.html = []; this.most = this.moved = this.kept = this.off = 0; this.states = false;
-    this.host = reactHost(this.root, { ...fns, react_ui_: (a) => { const ui = lists(fns.react_ui_(a)); return { get todo() { count(ui.todo); return ui.todo; }, get say() { return ui.say; } }; } }, this.app, (m) => this.errors.push(m));
+    this.host = reactHost(this.root, { memory: { used: 0 }, collect: () => 0, fns: { ...fns, react_ui_: (a) => { const ui = lists(fns.react_ui_(a)); return { get todo() { count(ui.todo); return ui.todo; }, get say() { return ui.say; } }; } } }, this.app, (m) => this.errors.push(m));
   }
   // which: the program changes its mind while it answers a click on that element, before it has described anything
   turn(tree, which) {
@@ -171,7 +171,8 @@ class Life {
       live++; if (t.attrs && M[n] > t.attrs.length + 2) bad = `row ${n} has ${M[n]} notes, for ${t.attrs.length} attributes`; if (T[3 * n] & 4 && E[n] !== x) bad = `row ${n} stands for another element`; if (!!(T[3 * n] & 2) !== (x.nodeType === 3)) bad = `row ${n} is of another kind`;
       let c = T[3 * n + 2], j = 0; for (const k of x.kids) { if (!c) { bad = `row ${n} has too few in it`; return; } if (U[c] !== n) bad = `row ${c} is in the wrong place`; look(c, k, t.kids[j++]); c = T[3 * c + 1]; } if (c) bad = `row ${n} has too many in it`;
     };
-    look(1, root, { kids: tree }); this.most = Math.max(this.most, live); if (!bad && Number(fns.rows(app)) > 3 * this.most + 9000) bad = `${fns.rows(app)} rows for at most ${this.most} elements`; return bad;
+    look(1, root, { kids: tree }); this.most = Math.max(this.most, live); if (bad) return bad;
+    if ((plan.length + doc.moves) % 5 === 0) { this.host.clean(); if (Number(fns.rows(app)) !== live + 1) return `after cleaning up there are ${fns.rows(app)} rows for ${live} elements`; } else if (Number(fns.rows(app)) > 5 * this.most + 50000) return `${fns.rows(app)} rows for at most ${this.most} elements`; return '';
   }
   // What was skipped, and what the elements keep. again: what each element that was met again was described as before; from: which run was
   // the first that described the page. There are more if numbers go on by themselves: then each run must skip whatever hasn't changed since the one before it
@@ -263,7 +264,7 @@ const smaller = (side, steps) => {
 
 (async () => {
   let lib = read('react.spr'); const put = (name, from, to) => { if (process.env[name] !== '1') return; if (!lib.includes(from)) throw new Error(`${name}=1 needs "${from}" in react.spr`); lib = lib.replace(from, to); };
-  put('TABLE', 'steps: len(u.node)', 'steps: 1'); put('TIDY', 'grown > at(u, TIDY) + 4096', 'grown > 0'); put('TIDY', 'at(u, TURN) > at(u, TIDIED) + 64', 'true');
+  put('TABLE', 'steps: len(u.node)', 'steps: 1'); put('TIDY', 'at(u, DROPPED) != 0 && len(u.node) > 5 * at(u, TIDY) + 40000', 'true');
   const src = whole(PROGRAM), modules = { react: lib }, sides = [], errors = S.compile(src, { modules, wasm: false }).errors; if (errors.length) { console.log(errors.map((e) => S.report(src, e, 'app.spr', modules)).join('\n')); process.exit(1); }
   if (process.env.WEB !== '0') { const o = await S.open(src, { modules }); if (o.skipped && o.skipped.length) { console.log(o.skipped); process.exit(1); } sides.push(['WebAssembly', o.fns, (ui) => ui]); }
   if (process.env.JS !== '0') sides.push(['JavaScript', (await S.load(src, { wasm: false, modules })).fns, (ui) => ({ get todo() { return { length: ui.todo.length, view: () => BigInt64Array.from(ui.todo, BigInt) }; }, get say() { return { read: () => ui.say }; } })]);

@@ -30,6 +30,7 @@ fn react_event_(a: ${io}${type}, kind: int, path: [int], typed: str, numbers: [f
   ${call}; react.finish(a${field}); react.after(a${field})
 }
 fn react_time_(a: ${type}, dt: float) { react.tick(a${field}, dt) }
+fn react_clean_(a: ${type}) { react.clean(a${field}) }
 `;
 }
 // The page's own code without its notes and indentation.

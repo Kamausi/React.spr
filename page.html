@@ -12,7 +12,7 @@ button,input,select,textarea{font:inherit}
 /*HOST*/
 const complain = (m) => { const p = document.getElementById('oops'); p.hidden = false; p.textContent = m; };
 try {
-  const { fns } = await openApp(), page = reactHost(document.getElementById('page'), fns, fns.start(), complain);
+  const program = await openApp(), page = reactHost(document.getElementById('page'), program, program.fns.start(), complain);
   window.page = page; page.turn();
 } catch (e) { complain(String(e && e.message || e)); throw e; }
 </script>

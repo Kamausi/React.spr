@@ -55,7 +55,7 @@ class Element extends Node {
 function page() {
   const doc = { moves: 0, added: 0, where: new Map(), title: '', activeElement: null, waiting: [] }, make = (n) => new Element(doc, HTML, n);
   Object.assign(doc, { createElement: make, createElementNS: (ns, n) => new Element(doc, ns, n), createTextNode: (s) => new Text(doc, s), createDocumentFragment: () => new Fragment(doc), head: make('head') });
-  doc.defaultView = { requestAnimationFrame: (f) => doc.waiting.push(f) }; const root = make('div');
+  doc.defaultView = { requestIdleCallback: () => 0, requestAnimationFrame: (f) => doc.waiting.push(f) }; const root = make('div');
   // as a browser would: the event goes to whoever listens at the root
   const send = (target, kind, more = {}) => { const e = { target, stopped: false, preventDefault() { this.stopped = true; }, ...more }; for (const [k, f] of root.heard) if (k === kind) f(e); return e.stopped; };
   return { doc, root, send };
